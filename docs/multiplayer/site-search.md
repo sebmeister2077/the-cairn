@@ -228,10 +228,19 @@ Travel
    `stability-search/<base>/` (`<base>` = `STABILITY_SEARCH_BASE_NAME` in
    `lib/stability/search-loader.ts`). Without them, searches that include a stability condition
    fail in production.
-2. Upload `frontend/src/assets/Elevation/<heightmap_ts>/<heightmap_ts>.h8fine.png` to R2 under
-   `elevation/<heightmap_ts>/`. Without it, elevation-based conditions are only refined at
-   100-block resolution.
-3. Commit the small tracked files: the `StabilitySearch/<base>/*.json` files and the
+2. Make sure all three elevation rasters are on R2 under `elevation/<heightmap_ts>/`:
+   - `<heightmap_ts>.h8.png`: required. Elevation, flatness, coast, and the altitude-adjusted
+     temperature, rainfall and surface stability all depend on it. It's also the Elevation
+     overlay's raw raster.
+   - `<heightmap_ts>.webp`: the Elevation overlay's relief image (not used by the search).
+   - `<heightmap_ts>.h8fine.png`: optional for the search. Without it, elevation-based
+     conditions are only refined at 100-block resolution.
+3. Check the uploads are public (the bucket is served on `https://cdn.the-cairn.com`, see
+   [Storage & data flow](./storage-and-data-flow.md#public-bucket-httpscdnthe-cairncom)):
+   `https://cdn.the-cairn.com/stability-search/<base>/<base>_y10.png`
+   and `https://cdn.the-cairn.com/elevation/<heightmap_ts>/<heightmap_ts>.h8.png` should
+   return 200.
+4. Commit the small tracked files: the `StabilitySearch/<base>/*.json` files and the
    `*.h8fine.world.json` georef. The PNGs are gitignored.
 
 ### Refreshing the data

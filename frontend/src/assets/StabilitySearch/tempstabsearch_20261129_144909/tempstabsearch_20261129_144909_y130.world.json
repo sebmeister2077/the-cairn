@@ -5,8 +5,8 @@
   "blocksPerPixelZ": 100.0,
   "widthPx": 2000,
   "heightPx": 2000,
-  "y": 90,
-  "imagePngRelative": "tempstabsearch_20260827_140807_y90.png",
+  "y": 130,
+  "imagePngRelative": "tempstabsearch_20261129_144909_y130.png",
   "subsamples": 4,
   "rawDecodeFormula": "minStability = R / 255 * 1.5; avgStability = G / 255 * 1.5"
 }

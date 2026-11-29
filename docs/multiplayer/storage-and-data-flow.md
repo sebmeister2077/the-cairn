@@ -38,6 +38,26 @@ R2 holds anything large or binary:
 
 Why R2: huge files are cheap there, egress is free for our use, and presigned URLs let the browser fetch directly without going through FastAPI.
 
+#### Public bucket: `https://cdn.the-cairn.com`
+
+The public R2 bucket is served on the custom domain **`https://cdn.the-cairn.com`**. That's the
+value of `VITE_PUBLIC_BUCKET_ORIGIN` in the production build, and it sends CORS headers for
+`https://the-cairn.com`. Static datasets the frontend fetches directly (no presigned URL) live
+under these prefixes:
+
+| Prefix | Contents | Loader |
+|--------|----------|--------|
+| `stability/<base>/` | Temporal-stability display slices (color + raw PNG per Y) | `lib/stability/loader.ts` |
+| `stability-search/<base>/` | Site-search stability stack (min/avg per 100-block cell, per Y) | `lib/stability/search-loader.ts` |
+| `elevation/<base>/` | Height map: relief `.webp`, raw `.h8.png`, site-search `.h8fine.png` | `lib/elevation/loader.ts` |
+| `map-features/` | Recorded map features + `manifest.json` (cache-busting version) | `lib/tops-map-view/mapFeatures.ts` |
+| `auction/` | Auction House data | `lib/market/auction.ts` |
+| root `*.geojson` / `*.json` | Landmarks, translocators, traders, trader-claim types/empties, elk-walkable edges | `lib/helpers/api.ts` |
+
+To check an upload is live, request the file at `https://cdn.the-cairn.com/<key>`. For local
+dev, set `VITE_PUBLIC_BUCKET_ORIGIN=https://cdn.the-cairn.com` in `frontend/.env.local`. An older
+`pub-….r2.dev` address does not serve the current uploads.
+
 ### 4. Supabase Postgres
 
 Supabase holds metadata, state, and small caches:

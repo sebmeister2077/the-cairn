@@ -4,17 +4,18 @@
 // `tools/prepare-stability-search/prepare_stability_search.py` (from the
 // display slices) or the exporter mod's `/exporttempstabilitysearch`.
 //
-// Like the display slices, the PNGs live in the public R2 bucket under
-// `stability-search/<basename>/`; only the georef + summary JSON are bundled.
+// Like the display slices, the PNGs live in the public R2 bucket, under
+// `stability-search/<basename>/` (the display slices use `stability/`); only the
+// georef + summary JSON are bundled.
 // During `vite dev`, local copies under `src/assets/StabilitySearch/` are
 // served directly so the search works before the R2 upload.
 
-import summaryJson from "@/assets/StabilitySearch/tempstabsearch_20260827_140807/tempstabsearch_20260827_140807.json";
+import summaryJson from "@/assets/StabilitySearch/tempstabsearch_20261129_144909/tempstabsearch_20261129_144909.json";
 
 import type { SiteStabilitySource } from "@/lib/site-search/types";
 
 /** Timestamped export folder name; also the R2 path segment + cache-buster. */
-export const STABILITY_SEARCH_BASE_NAME = "tempstabsearch_20260827_140807";
+export const STABILITY_SEARCH_BASE_NAME = "tempstabsearch_20261129_144909";
 
 interface SearchSummary {
     outputPx: number;

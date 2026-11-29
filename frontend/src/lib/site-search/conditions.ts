@@ -103,17 +103,37 @@ function rainfallRange(v: number, lo: number, hi: number): [number, number] {
     return [mn, mx];
 }
 
+/** Coarse height map + (when hosted) the fine one. The fine raster supplies the
+ *  per-cell min/max that keeps the coarse pass conservative, so it's loaded up
+ *  front instead of at refinement — otherwise first and later runs disagree. */
+const ELEVATION_IDS: RasterDatasetId[] = ["elevation", "elevationFine"];
+
 function elevationDatasets(): RasterDatasetId[] {
-    return ["elevation"];
+    return ELEVATION_IDS;
 }
 
 async function ensureAll(env: StepEnv, ids: RasterDatasetId[]): Promise<void> {
     for (const id of ids) {
+        if (id === "elevationFine") {
+            await ensureFineElevation(env);
+            continue;
+        }
         if (!env.store.available(id, env.manifest)) {
             env.warnings.push({ code: "datasetMissing", dataset: id });
             throw new Error(`Dataset unavailable: ${id}`);
         }
         await env.store.ensure(id, env.manifest, env.load);
+    }
+}
+
+/** Optional: without it the search still works with single-sample cells. */
+async function ensureFineElevation(env: StepEnv): Promise<void> {
+    if (!env.store.available("elevationFine", env.manifest)) return;
+    try {
+        await env.store.ensure("elevationFine", env.manifest, env.load);
+    } catch (err) {
+        if (env.load.signal.aborted || (err instanceof Error && err.message === "cancelled")) throw err;
+        env.warnings.push({ code: "datasetMissing", dataset: "elevationFine" });
     }
 }
 
@@ -136,7 +156,7 @@ export function createStep(cond: SiteCondition, env: StepEnv): SiteStep {
                 pointSets: [],
                 prepKey: noPrep,
                 prior: () => rangePrior(cond.min, cond.max, 60, 230),
-                prepare: () => ensureAll(env, ["elevation"]),
+                prepare: () => ensureAll(env, ELEVATION_IDS),
                 ready: () => store.elevation != null,
                 coarse: (c) => rangeOverlaps(store.elevMin![c], store.elevMax![c], cond.min, cond.max),
                 fine: (_x, _z, c, fi) => inRange(surfaceY(store, c, fi), cond.min, cond.max),
@@ -165,7 +185,7 @@ export function createStep(cond: SiteCondition, env: StepEnv): SiteStep {
                 prepKey: key,
                 prior: () => Math.min(0.9, 0.08 + cond.maxDelta / 60),
                 prepare: async () => {
-                    await ensureAll(env, ["elevation"]);
+                    await ensureAll(env, ELEVATION_IDS);
                     const f = await store.derive(key(), GRID_CELLS * 2, () => ({
                         mn: squareExtreme(store.elevMin!, r, false),
                         mx: squareExtreme(store.elevMax!, r, true),
@@ -194,7 +214,7 @@ export function createStep(cond: SiteCondition, env: StepEnv): SiteStep {
                 prepKey: () => "coast",
                 prior: () => rangePrior(cond.min, cond.max, 0, 6000),
                 prepare: async () => {
-                    await ensureAll(env, ["elevation"]);
+                    await ensureAll(env, ELEVATION_IDS);
                     dist = await store.coastDistance();
                 },
                 ready: () => {
@@ -220,14 +240,14 @@ export function createStep(cond: SiteCondition, env: StepEnv): SiteStep {
                 tier: 1,
                 refines: true,
                 usesFineElevation: true,
-                datasets: () => [id, "elevation"],
+                datasets: () => [id, ...ELEVATION_IDS],
                 pointSets: [],
                 prepKey: noPrep,
                 prior: () => {
                     const s = env.manifest.climateStats[cond.layer];
                     return rangePrior(cond.min, cond.max, s?.min ?? -30, s?.max ?? 40);
                 },
-                prepare: () => ensureAll(env, [id, "elevation"]),
+                prepare: () => ensureAll(env, [id, ...ELEVATION_IDS]),
                 ready: () => store.climate.has(cond.layer) && store.elevation != null,
                 coarse: (c) => {
                     const v = value(c);
@@ -246,11 +266,11 @@ export function createStep(cond: SiteCondition, env: StepEnv): SiteStep {
                 tier: 1,
                 refines: true,
                 usesFineElevation: true,
-                datasets: () => ["climate:rainfall", "elevation"],
+                datasets: () => ["climate:rainfall", ...ELEVATION_IDS],
                 pointSets: [],
                 prepKey: noPrep,
                 prior: () => rangePrior(cond.min, cond.max, 0, 1),
-                prepare: () => ensureAll(env, ["climate:rainfall", "elevation"]),
+                prepare: () => ensureAll(env, ["climate:rainfall", ...ELEVATION_IDS]),
                 ready: () => store.climate.has("rainfall") && store.elevation != null,
                 coarse: (c) => {
                     const [lo, hi] = rainfallRange(value(c), store.elevMin![c], store.elevMax![c]);
@@ -749,9 +769,17 @@ function createStabilityStep(cond: Extract<SiteCondition, { kind: "stability" }>
         tier: 3,
         refines: usesSurface,
         usesFineElevation: usesSurface,
-        datasets: () => [...(usesSurface ? ["elevation"] : []), ...needed.map((y) => `stability:${y}`)],
+        datasets: () => [...(usesSurface ? ELEVATION_IDS : []), ...needed.map((y) => `stability:${y}`)],
         planDatasets: (sample) => {
-            if (cond.at === "absolute" || !store.elevation || sample.length === 0) return;
+            if (cond.at === "absolute" || !store.elevation) return;
+            if (sample.length === 0) {
+                // Earlier steps leave (almost) nothing in the probe sample, so the run will
+                // only touch a few cells. Assume the slices already cached cover them
+                // rather than predicting a download of the whole default Y range.
+                const cached = needed.filter((y) => store.stability.has(y));
+                if (cached.length > 0) needed = cached;
+                return;
+            }
             let ylo = Infinity;
             let yhi = -Infinity;
             for (const c of sample) {
@@ -776,7 +804,7 @@ function createStabilityStep(cond: Extract<SiteCondition, { kind: "stability" }>
                 env.warnings.push({ code: "datasetMissing", dataset: "stability" });
                 throw new Error("Stability data unavailable");
             }
-            if (usesSurface) await ensureAll(env, ["elevation"]);
+            if (usesSurface) await ensureAll(env, ELEVATION_IDS);
             let ylo = Infinity;
             let yhi = -Infinity;
             for (let k = 0; k < count; k++) {

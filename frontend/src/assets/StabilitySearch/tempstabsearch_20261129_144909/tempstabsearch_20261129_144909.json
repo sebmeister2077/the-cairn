@@ -1,0 +1,275 @@
+{
+  "seed": 421943594,
+  "center": {
+    "x": 512000,
+    "z": 512000
+  },
+  "halfSizeBlocks": 100000,
+  "outputPx": 2000,
+  "seaLevel": 110,
+  "mapSizeY": 256,
+  "worldBox": {
+    "minX": 412000,
+    "minZ": 412000,
+    "maxX": 612000,
+    "maxZ": 612000
+  },
+  "source": "exporttempstabilitysearch",
+  "rawDecodeFormula": "minStability = R / 255 * 1.5; avgStability = G / 255 * 1.5",
+  "stabilityRange": {
+    "min": 0.0,
+    "max": 1.5
+  },
+  "slices": [
+    {
+      "y": 10,
+      "png": "tempstabsearch_20261129_144909_y10.png",
+      "bytes": 6292195,
+      "stats": {
+        "min": 0.0,
+        "avg": 0.25877193,
+        "max": 1.5
+      }
+    },
+    {
+      "y": 20,
+      "png": "tempstabsearch_20261129_144909_y20.png",
+      "bytes": 6461738,
+      "stats": {
+        "min": 0.0,
+        "avg": 0.2757991,
+        "max": 1.5
+      }
+    },
+    {
+      "y": 30,
+      "png": "tempstabsearch_20261129_144909_y30.png",
+      "bytes": 6724043,
+      "stats": {
+        "min": 0.0,
+        "avg": 0.30301416,
+        "max": 1.5
+      }
+    },
+    {
+      "y": 40,
+      "png": "tempstabsearch_20261129_144909_y40.png",
+      "bytes": 7082171,
+      "stats": {
+        "min": 0.0,
+        "avg": 0.3441534,
+        "max": 1.5
+      }
+    },
+    {
+      "y": 50,
+      "png": "tempstabsearch_20261129_144909_y50.png",
+      "bytes": 7472277,
+      "stats": {
+        "min": 0.0,
+        "avg": 0.4037508,
+        "max": 1.5
+      }
+    },
+    {
+      "y": 60,
+      "png": "tempstabsearch_20261129_144909_y60.png",
+      "bytes": 7871792,
+      "stats": {
+        "min": 0.0,
+        "avg": 0.4864509,
+        "max": 1.5
+      }
+    },
+    {
+      "y": 70,
+      "png": "tempstabsearch_20261129_144909_y70.png",
+      "bytes": 8218196,
+      "stats": {
+        "min": 0.0,
+        "avg": 0.59640366,
+        "max": 1.5
+      }
+    },
+    {
+      "y": 80,
+      "png": "tempstabsearch_20261129_144909_y80.png",
+      "bytes": 8465423,
+      "stats": {
+        "min": 0.0,
+        "avg": 0.7361328,
+        "max": 1.5
+      }
+    },
+    {
+      "y": 90,
+      "png": "tempstabsearch_20261129_144909_y90.png",
+      "bytes": 8451083,
+      "stats": {
+        "min": 0.18263724,
+        "avg": 0.9165312,
+        "max": 1.5
+      }
+    },
+    {
+      "y": 100,
+      "png": "tempstabsearch_20261129_144909_y100.png",
+      "bytes": 8198976,
+      "stats": {
+        "min": 0.47644272,
+        "avg": 1.1225463,
+        "max": 1.5
+      }
+    },
+    {
+      "y": 110,
+      "png": "tempstabsearch_20261129_144909_y110.png",
+      "bytes": 6693354,
+      "stats": {
+        "min": 0.79999995,
+        "avg": 1.349085,
+        "max": 1.5
+      }
+    },
+    {
+      "y": 120,
+      "png": "tempstabsearch_20261129_144909_y120.png",
+      "bytes": 6689277,
+      "stats": {
+        "min": 0.79999995,
+        "avg": 1.3491379,
+        "max": 1.5
+      }
+    },
+    {
+      "y": 130,
+      "png": "tempstabsearch_20261129_144909_y130.png",
+      "bytes": 6687354,
+      "stats": {
+        "min": 0.79999995,
+        "avg": 1.3491844,
+        "max": 1.5
+      }
+    },
+    {
+      "y": 140,
+      "png": "tempstabsearch_20261129_144909_y140.png",
+      "bytes": 6682988,
+      "stats": {
+        "min": 0.79999995,
+        "avg": 1.3492094,
+        "max": 1.5
+      }
+    },
+    {
+      "y": 150,
+      "png": "tempstabsearch_20261129_144909_y150.png",
+      "bytes": 6680583,
+      "stats": {
+        "min": 0.79999995,
+        "avg": 1.3492187,
+        "max": 1.5
+      }
+    },
+    {
+      "y": 160,
+      "png": "tempstabsearch_20261129_144909_y160.png",
+      "bytes": 6681772,
+      "stats": {
+        "min": 0.79999995,
+        "avg": 1.3492326,
+        "max": 1.5
+      }
+    },
+    {
+      "y": 170,
+      "png": "tempstabsearch_20261129_144909_y170.png",
+      "bytes": 6684405,
+      "stats": {
+        "min": 0.79999995,
+        "avg": 1.3492652,
+        "max": 1.5
+      }
+    },
+    {
+      "y": 180,
+      "png": "tempstabsearch_20261129_144909_y180.png",
+      "bytes": 6688762,
+      "stats": {
+        "min": 0.79999995,
+        "avg": 1.3493165,
+        "max": 1.5
+      }
+    },
+    {
+      "y": 190,
+      "png": "tempstabsearch_20261129_144909_y190.png",
+      "bytes": 6690915,
+      "stats": {
+        "min": 0.79999995,
+        "avg": 1.349379,
+        "max": 1.5
+      }
+    },
+    {
+      "y": 200,
+      "png": "tempstabsearch_20261129_144909_y200.png",
+      "bytes": 6692453,
+      "stats": {
+        "min": 0.79999995,
+        "avg": 1.3494335,
+        "max": 1.5
+      }
+    },
+    {
+      "y": 210,
+      "png": "tempstabsearch_20261129_144909_y210.png",
+      "bytes": 6691008,
+      "stats": {
+        "min": 0.79999995,
+        "avg": 1.3494666,
+        "max": 1.5
+      }
+    },
+    {
+      "y": 220,
+      "png": "tempstabsearch_20261129_144909_y220.png",
+      "bytes": 6689676,
+      "stats": {
+        "min": 0.79999995,
+        "avg": 1.3494807,
+        "max": 1.5
+      }
+    },
+    {
+      "y": 230,
+      "png": "tempstabsearch_20261129_144909_y230.png",
+      "bytes": 6689312,
+      "stats": {
+        "min": 0.79999995,
+        "avg": 1.3494846,
+        "max": 1.5
+      }
+    },
+    {
+      "y": 240,
+      "png": "tempstabsearch_20261129_144909_y240.png",
+      "bytes": 6690607,
+      "stats": {
+        "min": 0.79999995,
+        "avg": 1.349479,
+        "max": 1.5
+      }
+    },
+    {
+      "y": 250,
+      "png": "tempstabsearch_20261129_144909_y250.png",
+      "bytes": 6692605,
+      "stats": {
+        "min": 0.79999995,
+        "avg": 1.3494654,
+        "max": 1.5
+      }
+    }
+  ]
+}

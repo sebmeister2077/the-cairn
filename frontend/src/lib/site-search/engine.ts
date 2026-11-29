@@ -158,12 +158,9 @@ export function probe(store: DatasetStore, manifest: SiteSearchManifest, setting
             refines: step.refines,
         });
     }
-    const needsFine = steps.some((s) => s.usesFineElevation);
-    const refineDownloads =
-        needsFine && manifest.elevationFine && !store.elevFine
-            ? [{ id: "elevationFine", bytes: store.bytesOf("elevationFine", manifest) }]
-            : [];
-    return { steps: planSteps, refineDownloads, pendingPointSets: [...pending] };
+    // Elevation-based steps list the fine height map among their own downloads now,
+    // so refinement has nothing extra to fetch.
+    return { steps: planSteps, refineDownloads: [], pendingPointSets: [...pending] };
 }
 
 // ---------------------------------------------------------------------------
