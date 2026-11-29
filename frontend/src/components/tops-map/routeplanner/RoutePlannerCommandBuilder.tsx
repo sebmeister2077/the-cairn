@@ -38,7 +38,7 @@ const WAYPOINT_COLORS = [
 ] as const;
 const LS_COLOR_KEY = "routePlanner.waypointColor";
 
-export const DEFAULT_LABEL_TEMPLATE = "Route {i}/{n} ({linked_x},{linked_z})";
+export const DEFAULT_LABEL_TEMPLATE = "Route {i}/{n} ({linked_x},{linked_y},{linked_z})";
 
 /** Build the multi-line `/waypoint addati` payload the user copies. */
 function buildRouteWaypointCommands(route: RouteResult, color: string, template: string): string {

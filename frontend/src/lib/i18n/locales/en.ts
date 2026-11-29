@@ -1278,7 +1278,7 @@ export const en = {
         saveDraftButton: "Save as draft grouping",
         savedAs: "Saved as {name}. Open the Groupings drawer to edit.",
         waypointSectionTitle: "Copy /waypoint commands",
-        defaultLabelTemplate: "Route {i}/{n} ({x},{z})",
+        defaultLabelTemplate: "Route {i}/{n} ({x},{y},{z})",
         waypointCount: {
             one: "{count} waypoint",
             few: "{count} waypoints",
