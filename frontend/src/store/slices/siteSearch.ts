@@ -1,7 +1,7 @@
 // "Find a location" (multi-criteria site search) panel state for the TOPS map.
 // Conditions, anchors and result settings persist across reloads (and can be
-// shared via the `ss=` URL param); open / pick state is transient and is
-// stripped before writing (see `STRIP_BEFORE_WRITE.siteSearch`).
+// shared via the `ss=` URL param); open / pick state is transient and never
+// written (see `PERSIST_FIELD_BLACKLIST.siteSearch` in `rootPersistence.ts`).
 
 import { createSlice, type Dispatch, type PayloadAction } from "@reduxjs/toolkit";
 import { hydrateRoot } from "../rootActions";
@@ -24,9 +24,18 @@ import type {
     SiteSortKey,
 } from "@/lib/site-search/types";
 
+/** How the current conditions were set up (for usage analytics). */
+export interface SiteSearchOrigin {
+    /** Last preset applied (the user may have edited it since). */
+    preset: SitePresetId | null;
+    /** Loaded from a shared `ss=` link. */
+    shared: boolean;
+}
+
 export interface SiteSearchState {
     isOpen: boolean;
     settings: SiteSearchSettings;
+    origin: SiteSearchOrigin;
     autoRun: boolean;
     opacity: number;
     /** Next map click adds an anchor. */
@@ -34,19 +43,28 @@ export interface SiteSearchState {
     calibration: SiteCalibration;
 }
 
+const NO_ORIGIN: SiteSearchOrigin = { preset: null, shared: false };
+
 export const initialSiteSearchState: SiteSearchState = {
     isOpen: false,
     settings: DEFAULT_SITE_SETTINGS,
+    origin: NO_ORIGIN,
     autoRun: false,
     opacity: 0.6,
     pickAnchor: false,
     calibration: DEFAULT_CALIBRATION,
 };
 
+function normalizeOrigin(raw: Partial<SiteSearchOrigin> | undefined): SiteSearchOrigin {
+    const preset = SITE_PRESETS.find((p) => p.id === raw?.preset)?.id ?? null;
+    return { preset, shared: raw?.shared === true };
+}
+
 export function normalizeSiteSearch(raw: Partial<SiteSearchState> | undefined): SiteSearchState {
     return {
         ...initialSiteSearchState,
         settings: normalizeSettings(raw?.settings),
+        origin: normalizeOrigin(raw?.origin),
         autoRun: raw?.autoRun === true,
         opacity:
             typeof raw?.opacity === "number" && Number.isFinite(raw.opacity)
@@ -83,12 +101,14 @@ export const siteSearchSlice = createSlice({
         },
         clearConditions(state) {
             state.settings.conditions = [];
+            state.origin = NO_ORIGIN;
         },
         applyPreset(state, action: PayloadAction<SitePresetId>) {
             const preset = SITE_PRESETS.find((p) => p.id === action.payload);
             if (!preset) return;
             const built = preset.build();
             state.settings = normalizeSettings({ ...state.settings, ...built, anchors: state.settings.anchors });
+            state.origin = { preset: preset.id, shared: false };
         },
         addAnchors(state, action: PayloadAction<Array<Omit<SiteAnchor, "id"> & { id?: string }>>) {
             for (const raw of action.payload) {
@@ -115,8 +135,10 @@ export const siteSearchSlice = createSlice({
         setMinSpacing(state, action: PayloadAction<number>) {
             state.settings.minSpacing = Math.max(0, Math.min(20000, Math.round(action.payload) || 0));
         },
+        /** Replace all settings with ones from a shared `ss=` link. */
         loadSettings(state, action: PayloadAction<SiteSearchSettings>) {
             state.settings = normalizeSettings(action.payload);
+            state.origin = { preset: null, shared: true };
         },
         setAutoRun(state, action: PayloadAction<boolean>) {
             state.autoRun = action.payload;

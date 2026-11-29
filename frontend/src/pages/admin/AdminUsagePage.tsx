@@ -15,6 +15,7 @@ import { OverviewSection } from "@/components/usage/sections/UsageOverviewSectio
 import { PagesSection } from "@/components/usage/sections/UsagePagesSection";
 import { QueueVelocitySection } from "@/components/usage/sections/UsageQueueVelocitySection";
 import { UsageRoutePlannerSection } from "@/components/usage/sections/UsageRoutePlannerSection";
+import { UsageSiteSearchSection } from "@/components/usage/sections/UsageSiteSearchSection";
 import { TopActorsSection } from "@/components/usage/sections/UsageTopActorsSection";
 import { type UsageGranularity } from "@/lib/helpers/api";
 import { MONTH_MS } from "@/lib/constants/time";
@@ -40,6 +41,7 @@ type SectionKey =
   | "moderation"
   | "api_keys"
   | "route_planner"
+  | "site_search"
   | "actors"
   | "promo";
 
@@ -56,6 +58,7 @@ const SECTIONS: { key: SectionKey; label: string }[] = [
   { key: "moderation", label: "Moderation" },
   { key: "api_keys", label: "Accounts" },
   { key: "route_planner", label: "Route Planner" },
+  { key: "site_search", label: "Site Search" },
   { key: "actors", label: "Top Actors" },
   { key: "promo", label: "Promo" },
 ];
@@ -130,6 +133,9 @@ export function AdminUsagePage({ promoOnly = false }: { promoOnly?: boolean }) {
       )}
       {section === "route_planner" && (
         <UsageRoutePlannerSection from={range.from} to={range.to} granularity={granularity} />
+      )}
+      {section === "site_search" && (
+        <UsageSiteSearchSection from={range.from} to={range.to} granularity={granularity} />
       )}
       {section === "contributions" && (
         <ContributionsSection from={range.from} to={range.to} granularity={granularity} />

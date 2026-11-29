@@ -223,6 +223,44 @@ Travel
 - **Panels**: the site search, route planner and sailboat planner share the right edge, so opening
   one closes the others.
 
+### Usage analytics
+Searches started with the **Search** button (not auto-run) are reported for the admin
+**Usage → Site Search** tab. Stored in their own `site_searches` table, separate from the route
+planner's `planned_routes`.
+
+```mermaid
+flowchart LR
+  A[Search button<br/>useSiteSearch.run] -->|run ends: done / cancelled / error| B[POST /api/site-search-analytics/search]
+  B --> C[(site_searches)]
+  C --> D[GET /api/admin/site-search]
+  D --> E[UsageSiteSearchSection]
+```
+
+- **When**: the hook snapshots the inputs at click time and sends one event when the run ends.
+  `cancelled` also covers a search replaced by a new one, or abandoned by leaving the page.
+- **What**: active conditions with their params (ids / enabled flags stripped), inactive condition
+  count, anchor coordinates (no labels), sort / max results / min spacing, the preset it started
+  from (and whether it was edited), shared-link origin, auto-run flag, the estimate shown, the
+  client-measured wait, and for completed runs: run time, downloads, matched area / cells,
+  resolution, candidate count, warnings, top-10 candidate positions and the per-step funnel.
+- **Validation**: the backend whitelists every condition kind and param (`CONDITION_PARAMS` in
+  `core/site_searches_db.py`) and drops the rest; params that don't apply to the chosen mode
+  (stability depth/Y, anchor distance/minutes) are dropped too.
+- **Dedup**: same identity + same search (order-independent signature) within 24 h bumps
+  `search_count` and the matching `done_count` / `cancelled_count` / `error_count`; result metrics
+  are refreshed from the latest completed run. The first insert is mirrored to `usage_events` as
+  `site_search.searched` (category `site_search`).
+- **Rate limits**: 60 / hour per IP, 120 / hour per API key.
+
+| Part | Path |
+|---|---|
+| Payload builder | `frontend/src/lib/site-search/analytics.ts` |
+| Preset / share-link origin | `origin` in `frontend/src/store/slices/siteSearch.ts` |
+| Ingest | `backend/app/routes/site_search_analytics.py` |
+| Storage + aggregations | `backend/app/core/site_searches_db.py`, migration `0057_site_searches` |
+| Admin endpoint | `backend/app/routes/admin_site_search.py` |
+| Admin tab | `frontend/src/components/usage/sections/UsageSiteSearchSection.tsx` |
+
 ### Deployment checklist
 1. Upload `frontend/src/assets/StabilitySearch/<base>/*.png` to R2 under
    `stability-search/<base>/` (`<base>` = `STABILITY_SEARCH_BASE_NAME` in

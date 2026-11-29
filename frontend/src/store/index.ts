@@ -10,7 +10,8 @@
 //   dispatch writes the envelope and from then on it wins.
 // * Slices listed in `PERSIST_BLACKLIST` (in `rootPersistence.ts`) are
 //   never written to the envelope, so they reset to `initialState` on
-//   every page reload.
+//   every page reload. `PERSIST_FIELD_BLACKLIST` does the same for
+//   individual fields of a persisted slice (e.g. `siteSearch.isOpen`).
 // * Cross-tab sync is one `storage` event listener that watches the
 //   single envelope key and dispatches `hydrateRoot` once per change.
 // * TanStack Query stays in charge of server state — RTK Query is not

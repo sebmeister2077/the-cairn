@@ -5015,6 +5015,210 @@ export const adminRoutePlanner = {
         ),
 };
 
+// --- Site search ("Find a location") analytics ------------------------------
+
+export type SiteSearchOutcome = "done" | "cancelled" | "error";
+
+export interface SiteSearchAnalyticsPayload {
+    outcome: SiteSearchOutcome;
+    /** Active conditions only: `{ kind, ...params }` (no ids / enabled flags). */
+    conditions: Array<{ kind: string } & Record<string, unknown>>;
+    inactive_conditions: number;
+    anchors: Array<{ x: number; z: number }>;
+    sort: string;
+    max_results: number;
+    min_spacing: number;
+    preset: string | null;
+    preset_modified: boolean | null;
+    from_share_link: boolean;
+    auto_run: boolean;
+    /** Completed runs this device had before this search. */
+    device_runs: number;
+    estimated_low_ms: number | null;
+    estimated_high_ms: number | null;
+    /** Click → outcome, measured on the client. */
+    wait_ms: number;
+    // Completed runs only.
+    elapsed_ms?: number;
+    download_bytes?: number;
+    matched_area_km2?: number;
+    matched_cells?: number;
+    resolution?: "fine" | "coarse";
+    candidate_count?: number;
+    warnings?: string[];
+    top_candidates?: Array<{ x: number; z: number; region_km2: number; score: number }>;
+    funnel?: Array<{
+        kind: string;
+        phase: string;
+        cells_in: number;
+        cells_out: number;
+        area_km2: number;
+        ms: number;
+        prep_ms: number;
+    }>;
+    error_message?: string;
+}
+
+export const siteSearchAnalytics = {
+    async search(
+        payload: SiteSearchAnalyticsPayload,
+        signal?: AbortSignal,
+    ): Promise<{ status: "inserted" | "merged"; search_count: number }> {
+        const res = await fetch(`${API_BASE}/site-search-analytics/search`, {
+            method: "POST",
+            headers: authHeaders({ "Content-Type": "application/json" }),
+            body: JSON.stringify(payload),
+            signal,
+            keepalive: true,
+        });
+        return (await handleResponse(res)).json();
+    },
+};
+
+export interface SiteSearchValueCount {
+    value: string | null;
+    searches: number;
+}
+
+export interface SiteSearchAdminSummary {
+    total_searches: number;
+    distinct_searches: number;
+    distinct_identities: number;
+    done: number;
+    cancelled: number;
+    errors: number;
+    zero_result_searches: number;
+    avg_conditions: number | null;
+    preset_searches: number;
+    shared_link_searches: number;
+    anchor_searches: number;
+    auto_run_searches: number;
+    p50_elapsed_ms: number | null;
+    p90_elapsed_ms: number | null;
+    avg_matched_area_km2: number | null;
+    avg_candidates: number | null;
+}
+
+export interface SiteSearchTimelineBucket {
+    bucket: string;
+    done: number;
+    cancelled: number;
+    errors: number;
+    identities: number;
+}
+
+export interface SiteSearchKindRow {
+    kind: string;
+    searches: number;
+    done: number;
+    cancelled: number;
+    errors: number;
+    identities: number;
+}
+
+export interface SiteSearchCombinationRow {
+    kinds: string[];
+    searches: number;
+    identities: number;
+    zero_result: number;
+}
+
+export interface SiteSearchPresetRow {
+    preset: string;
+    as_is: number;
+    modified: number;
+}
+
+export interface SiteSearchStepRow {
+    kind: string;
+    phase: string;
+    runs: number;
+    avg_pass_ratio: number | null;
+    avg_ms: number | null;
+    avg_prep_ms: number | null;
+}
+
+export interface SiteSearchTopRow {
+    signature: string;
+    searches: number;
+    identities: number;
+    last_searched_at: string;
+    conditions: Array<{ kind: string } & Record<string, unknown>>;
+    sort: string;
+    anchor_count: number;
+    preset: string | null;
+    candidate_count: number | null;
+    matched_area_km2: number | null;
+    elapsed_ms: number | null;
+}
+
+export interface SiteSearchBundle extends UsageWindow {
+    granularity: UsageGranularity;
+    summary: SiteSearchAdminSummary;
+    timeline: SiteSearchTimelineBucket[];
+    kinds: SiteSearchKindRow[];
+    /** kind → param → top values (null = open-ended bound). */
+    params: Record<string, Record<string, SiteSearchValueCount[]>>;
+    combinations: SiteSearchCombinationRow[];
+    presets: SiteSearchPresetRow[];
+    result_settings: {
+        sort: SiteSearchValueCount[];
+        max_results: SiteSearchValueCount[];
+        min_spacing: SiteSearchValueCount[];
+        condition_count: SiteSearchValueCount[];
+        anchor_count: SiteSearchValueCount[];
+    };
+    performance: {
+        elapsed_buckets: SiteSearchValueCount[];
+        estimate: {
+            runs: number;
+            avg_actual_over_estimate: number | null;
+            faster: number;
+            within: number;
+            slower: number;
+        };
+        avg_download_bytes: number | null;
+        avg_download_bytes_when_downloading: number | null;
+        searches_with_downloads: number;
+        avg_wait_before_cancel_ms: number | null;
+        avg_device_runs: number | null;
+        steps: SiteSearchStepRow[];
+    };
+    results: {
+        candidate_buckets: SiteSearchValueCount[];
+        area_buckets: SiteSearchValueCount[];
+        resolution: SiteSearchValueCount[];
+        warnings: SiteSearchValueCount[];
+    };
+    heatmap: {
+        cell_blocks: number;
+        candidates: Array<{ x: number; z: number; searches: number }>;
+        anchors: Array<{ x: number; z: number; searches: number }>;
+    };
+    top_searches: SiteSearchTopRow[];
+    errors: Array<{ message: string; errors: number; last_seen_at: string }>;
+}
+
+export const adminSiteSearch = {
+    async bundle(
+        p: UsageGranularityParams & { top_limit?: number; heatmap_cell?: number },
+        signal?: AbortSignal,
+    ): Promise<SiteSearchBundle> {
+        const qs = _usageQS({
+            from: p.from,
+            to: p.to,
+            granularity: p.granularity,
+            top_limit: p.top_limit,
+            heatmap_cell: p.heatmap_cell,
+        });
+        const res = await fetch(`${API_BASE}/admin/site-search${qs}`, {
+            headers: authHeaders(),
+            signal,
+        });
+        return (await handleResponse(res)).json();
+    },
+};
+
 // ---------------------------------------------------------------------------
 // Community Groupings Library
 //

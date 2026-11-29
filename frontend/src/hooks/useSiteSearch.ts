@@ -9,12 +9,18 @@
 //  - `run()` / `cancel()`: cancellation is cooperative (the worker yields
 //    between chunks); if it doesn't acknowledge within a grace period the
 //    worker is terminated and re-created.
+//  - Usage analytics: a search started with `run()` (the Search button, not
+//    auto-run) is reported once it ends — completed, cancelled (including
+//    superseded / abandoned) or failed. Best-effort.
 
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { useSearchParams } from "react-router-dom";
 import SiteSearchWorkerCtor from "@/workers/site-search.worker?worker";
 import { useAppDispatch, useAppSelector } from "@/store/hooks";
 import { loadSiteSettings, openSiteSearchPanel, setSiteCalibration } from "@/store/slices/siteSearch";
 import { SITE_SHARE_PARAM, decodeShare } from "@/lib/site-search/defaults";
+import { siteSearchAnalytics, type SiteSearchOutcome } from "@/lib/helpers/api";
+import { buildSiteSearchAnalytics, type SiteSearchRunSnapshot } from "@/lib/site-search/analytics";
 import { usePlayerClaims } from "@/hooks/usePlayerClaims";
 import { useTraderClaims } from "@/hooks/useTraderClaims";
 import { useRapidsOverlay } from "@/hooks/useRapidsOverlay";
@@ -93,8 +99,10 @@ const HARD_CANCEL_MS = 1500;
 
 export function useSiteSearch(): UseSiteSearchResult {
     const dispatch = useAppDispatch();
+    const [searchParams, setSearchParams] = useSearchParams();
     const isOpen = useAppSelector((s) => s.siteSearch.isOpen);
     const settings = useAppSelector((s) => s.siteSearch.settings);
+    const origin = useAppSelector((s) => s.siteSearch.origin);
     const autoRun = useAppSelector((s) => s.siteSearch.autoRun);
     const calibration = useAppSelector((s) => s.siteSearch.calibration);
     const walkSpeed = useAppSelector((s) => s.routePlanner.walkSpeed);
@@ -304,6 +312,22 @@ export function useSiteSearch(): UseSiteSearchResult {
     }, [calibration]);
     /** Settings+data key each estimate request was made for. */
     const estimateKeysRef = useRef(new Map<number, string>());
+    /** Button-started search awaiting its outcome (for usage analytics). */
+    const trackedRef = useRef<SiteSearchRunSnapshot | null>(null);
+
+    const flushTracked = useCallback(
+        (outcome: SiteSearchOutcome, result?: SiteSearchResultData | null, errorMessage?: string | null) => {
+            const snapshot = trackedRef.current;
+            if (!snapshot) return;
+            trackedRef.current = null;
+            siteSearchAnalytics
+                .search(buildSiteSearchAnalytics(snapshot, outcome, performance.now(), result, errorMessage))
+                .catch(() => {
+                    /* analytics are best-effort */
+                });
+        },
+        [],
+    );
 
     const [status, setStatus] = useState<SiteSearchStatus>("idle");
     const [error, setError] = useState<string | null>(null);
@@ -363,6 +387,7 @@ export function useSiteSearch(): UseSiteSearchResult {
             }
             runIdRef.current = null;
             if (msg.type === "result") {
+                flushTracked("done", msg.result);
                 const masks = msg.result.masks.map(({ png, ...bounds }) => ({
                     ...bounds,
                     url: URL.createObjectURL(new Blob([png], { type: "image/png" })),
@@ -374,14 +399,16 @@ export function useSiteSearch(): UseSiteSearchResult {
                 setEstimateGen((g) => g + 1);
                 dispatch(setSiteCalibration(calibrateFromRun(calibrationRef.current, planRef.current, msg.result)));
             } else if (msg.type === "cancelled") {
+                flushTracked("cancelled");
                 setStatus("cancelled");
             } else if (msg.type === "error") {
+                flushTracked("error", null, msg.message);
                 setStatus("error");
                 setError(msg.message);
             }
             setProgress(null);
         },
-        [dispatch, replaceResult],
+        [dispatch, replaceResult, flushTracked],
     );
 
     const getWorker = useCallback((): Worker => {
@@ -437,11 +464,21 @@ export function useSiteSearch(): UseSiteSearchResult {
     );
 
     // ---- run / cancel -------------------------------------------------------
+    // Latest inputs for the analytics snapshot, read via a ref so `run` keeps
+    // a stable identity (the auto-run debounce depends on it).
+    const snapshotInputsRef = useRef({ settings, origin, autoRun, deviceRuns: calibration.runs, estimate });
+    useEffect(() => {
+        snapshotInputsRef.current = { settings, origin, autoRun, deviceRuns: calibration.runs, estimate };
+    }, [settings, origin, autoRun, calibration.runs, estimate]);
+
     const cancel = useCallback(() => {
         setRunRequested(false);
         const id = runIdRef.current;
         if (id == null) {
-            if (status === "preparing") setStatus("cancelled");
+            if (status === "preparing") {
+                setStatus("cancelled");
+                flushTracked("cancelled");
+            }
             return;
         }
         workerRef.current?.postMessage({ type: "cancel", requestId: id } satisfies SiteWorkerRequest);
@@ -458,19 +495,42 @@ export function useSiteSearch(): UseSiteSearchResult {
             setStatus("cancelled");
             setProgress(null);
             setEstimateGen((g) => g + 1);
+            flushTracked("cancelled");
         }, HARD_CANCEL_MS);
-    }, [status]);
+    }, [status, flushTracked]);
 
-    const run = useCallback(() => {
-        if (activeConditions.length === 0) return;
-        if (runIdRef.current != null) {
-            workerRef.current?.postMessage({ type: "cancel", requestId: runIdRef.current } satisfies SiteWorkerRequest);
-            runIdRef.current = null;
-        }
-        setError(null);
-        setStatus("preparing");
-        setRunRequested(true);
-    }, [activeConditions.length]);
+    const startRun = useCallback(
+        (tracked: boolean) => {
+            if (activeConditions.length === 0) return;
+            if (runIdRef.current != null) {
+                workerRef.current?.postMessage({ type: "cancel", requestId: runIdRef.current } satisfies SiteWorkerRequest);
+                runIdRef.current = null;
+            }
+            // A tracked search that hasn't ended yet is being superseded.
+            flushTracked("cancelled");
+            if (tracked) {
+                const inputs = snapshotInputsRef.current;
+                trackedRef.current = {
+                    settings: inputs.settings,
+                    origin: inputs.origin,
+                    autoRun: inputs.autoRun,
+                    deviceRuns: inputs.deviceRuns,
+                    estimate: inputs.estimate ? { lowMs: inputs.estimate.lowMs, highMs: inputs.estimate.highMs } : null,
+                    startedAt: performance.now(),
+                };
+            }
+            setError(null);
+            setStatus("preparing");
+            setRunRequested(true);
+        },
+        [activeConditions.length, flushTracked],
+    );
+    /** Search button: reported to usage analytics. */
+    const run = useCallback(() => startRun(true), [startRun]);
+    const runAuto = useCallback(() => startRun(false), [startRun]);
+
+    // Report a still-running tracked search as abandoned when leaving the page.
+    useEffect(() => () => flushTracked("cancelled"), [flushTracked]);
 
     // Start once the manifest + every needed point dataset is on hand.
     useEffect(() => {
@@ -481,6 +541,8 @@ export function useSiteSearch(): UseSiteSearchResult {
             runIdRef.current = requestId;
             setStatus("running");
             setProgress(null);
+            // Report the settings the run actually used.
+            if (trackedRef.current) trackedRef.current = { ...trackedRef.current, settings };
             post({ type: "run", requestId, settings, manifest });
         }, 0);
         return () => window.clearTimeout(handle);
@@ -492,9 +554,9 @@ export function useSiteSearch(): UseSiteSearchResult {
         if (settingsRef.current === settings) return;
         settingsRef.current = settings;
         if (!autoRun || !isOpen || activeConditions.length === 0) return;
-        const handle = window.setTimeout(run, AUTO_RUN_DEBOUNCE_MS);
+        const handle = window.setTimeout(runAuto, AUTO_RUN_DEBOUNCE_MS);
         return () => window.clearTimeout(handle);
-    }, [settings, autoRun, isOpen, activeConditions.length, run]);
+    }, [settings, autoRun, isOpen, activeConditions.length, runAuto]);
 
     const clearResult = useCallback(() => {
         replaceResult(null);
@@ -504,15 +566,32 @@ export function useSiteSearch(): UseSiteSearchResult {
 
     useEffect(() => () => replaceResult(null), [replaceResult]);
 
-    // Restore conditions from a shared `?ss=` link once on mount.
+    // Restore conditions from a shared `?ss=` link, then drop the param so a
+    // reload doesn't re-apply it (and reopen the panel). Other writers on
+    // the TOPS page update the URL from react-router's copy of the params,
+    // which can still contain `ss` and put it back, so the param is
+    // removed whenever it reappears; settings are only applied once per link.
+    const appliedShareRef = useRef<string | null>(null);
     useEffect(() => {
-        const param = new URLSearchParams(window.location.search).get(SITE_SHARE_PARAM);
+        const param = searchParams.get(SITE_SHARE_PARAM);
         if (!param) return;
-        const shared = decodeShare(param);
-        if (!shared) return;
-        dispatch(loadSiteSettings(shared));
-        openSiteSearchPanel(dispatch, true);
-    }, [dispatch]);
+        if (appliedShareRef.current !== param) {
+            appliedShareRef.current = param;
+            const shared = decodeShare(param);
+            if (shared) {
+                dispatch(loadSiteSettings(shared));
+                openSiteSearchPanel(dispatch, true);
+            }
+        }
+        setSearchParams(
+            (prev) => {
+                const next = new URLSearchParams(prev);
+                next.delete(SITE_SHARE_PARAM);
+                return next;
+            },
+            { replace: true },
+        );
+    }, [searchParams, setSearchParams, dispatch]);
 
     return {
         status,

@@ -61,6 +61,8 @@ from .routes import admin_usage as admin_usage_routes
 from .routes import usage_ingest as usage_ingest_routes
 from .routes import route_analytics as route_analytics_routes
 from .routes import admin_route_planner as admin_route_planner_routes
+from .routes import site_search_analytics as site_search_analytics_routes
+from .routes import admin_site_search as admin_site_search_routes
 from .routes import public_road_workers as public_road_workers_routes
 from .routes import webcartographer as webcartographer_routes
 from .routes import elk_walkable as elk_walkable_routes
@@ -880,6 +882,8 @@ app.include_router(admin_usage_routes.router, prefix="/api")
 app.include_router(usage_ingest_routes.router, prefix="/api")
 app.include_router(route_analytics_routes.router, prefix="/api")
 app.include_router(admin_route_planner_routes.router, prefix="/api")
+app.include_router(site_search_analytics_routes.router, prefix="/api")
+app.include_router(admin_site_search_routes.router, prefix="/api")
 app.include_router(public_road_workers_routes.router, prefix="/api")
 app.include_router(webcartographer_routes.router, prefix="/api")
 app.include_router(elk_walkable_routes.router, prefix="/api")

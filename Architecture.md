@@ -184,10 +184,10 @@ check:
 | Roads / routing | `elk_walkable`, `public_road_workers`, `route_analytics`, `grouping_library`, `webcartographer` | Elk-walkable roads, route planner analytics, overlay grouping |
 | Market / economy | `contribute_auctions`, `contribute_auction_events`, `orders` | Auction ingest, order book |
 | Accounts | `account`, `invite`, `licenses` | Registration, invites, signed licenses |
-| Usage | `usage_ingest`, `admin_usage` `/usage` | Client telemetry ingest + dashboards |
+| Usage | `usage_ingest`, `admin_usage` `/usage`, `site_search_analytics` `/site-search-analytics` | Client telemetry ingest + dashboards (incl. site-search analytics) |
 | Backups | `admin_backups` `/admin/backups`, `admin_backups_extra`, `public_backup_download` `/public` | Snapshot create/restore/retention + public share links |
 | Admin core | `admin`, `admin_users`, `admin_settings`, `admin_feature_flags`, `admin_heavy_compute`, `maintenance`, `resources` `/admin/resources`, `admin_program` | Users, flags, settings, maintenance, resources, program downloads |
-| Admin audit | `admin_contributions`, `admin_translocators`(+`_screenshots`), `admin_traders`, `admin_landmarks`, `admin_map_features`, `admin_elk_walkable`, `admin_route_planner`, `admin_auction_sources` | Per-category moderation |
+| Admin audit | `admin_contributions`, `admin_translocators`(+`_screenshots`), `admin_traders`, `admin_landmarks`, `admin_map_features`, `admin_elk_walkable`, `admin_route_planner`, `admin_site_search`, `admin_auction_sources` | Per-category moderation |
 | Admin security | `admin_totp` `/admin/totp`, `admin_webauthn` `/admin/webauthn` | TOTP + passkey enrolment |
 | Public | `public_program_download`, `public_road_workers` | Unauthenticated download/road endpoints |
 
@@ -203,7 +203,7 @@ check:
 | `core/gamedata.py` / `display_names.py` | Static VS game-data + label lookups |
 | `core/r2_storage.py` | boto3 wrapper for Cloudflare R2 (presigned URLs, server-side copy) |
 | `core/database.py` | psycopg2 connection pool, schema bootstrap, feature-flag seed |
-| `core/accounts_db.py`, `orders_db.py`, `saved_routes_db.py`, `planned_routes_db.py`, `grouping_library_db.py` | Domain-specific DB access layers |
+| `core/accounts_db.py`, `orders_db.py`, `saved_routes_db.py`, `planned_routes_db.py`, `site_searches_db.py`, `grouping_library_db.py` | Domain-specific DB access layers |
 | `core/feature_flags.py` | Cached boolean/int flag reads + operational kill switches |
 | `core/compression.py` | zstd compression for map DBs, backups, archives |
 | `core/auction_*` / `map_features_*` (`raw_store`, `merge`, `rebuild`) | Economy + map-feature ingest/merge/rebuild engines |

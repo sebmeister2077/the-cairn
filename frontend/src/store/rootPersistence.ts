@@ -86,6 +86,27 @@ export const PERSIST_BLACKLIST: ReadonlyArray<keyof RootState> = [
 ];
 
 /**
+ * Fields of a persisted slice that are never written to the envelope (and
+ * dropped if found on read), so they always start from the slice's
+ * `initialState` on reload. The slice needs a `NORMALIZE_ON_READ` entry
+ * that merges over its initial state so the omitted fields get filled in.
+ */
+const PERSIST_FIELD_BLACKLIST: {
+    [K in keyof RootState]?: ReadonlyArray<keyof RootState[K]>;
+} = {
+    // The panel open + map-pick state is transient UI state.
+    siteSearch: ["isOpen", "pickAnchor"],
+};
+
+function omitBlacklistedFields(key: keyof RootState, value: unknown): unknown {
+    const fields = PERSIST_FIELD_BLACKLIST[key] as ReadonlyArray<string> | undefined;
+    if (!fields || !isPlainObject(value)) return value;
+    const copy: Record<string, unknown> = { ...value };
+    for (const field of fields) delete copy[field];
+    return copy;
+}
+
+/**
  * Per-slice cleaner applied **before** writing the envelope. Use it to
  * scrub transient or sensitive fields that should never hit disk even
  * when the parent slice is persisted.
@@ -114,9 +135,6 @@ const STRIP_BEFORE_WRITE: {
         pendingAttest: s.pendingAttest,
         pendingUnattest: s.pendingUnattest,
     }),
-    // Site search: conditions / anchors / prefs / calibration persist; the
-    // panel open + map-pick state always resets on reload.
-    siteSearch: (s) => ({ ...s, isOpen: false, pickAnchor: false }),
 };
 
 /**
@@ -255,7 +273,7 @@ export function loadPersistedRoot(): Partial<RootState> | null {
     const out: Record<string, unknown> = {};
     for (const key of Object.keys(env.slices) as Array<keyof RootState>) {
         if (PERSIST_BLACKLIST.includes(key)) continue;
-        const raw = env.slices[key];
+        const raw = omitBlacklistedFields(key, env.slices[key]);
         if (raw === undefined) continue;
         const normalize = NORMALIZE_ON_READ[key] as
             | ((s: unknown) => unknown)
@@ -277,7 +295,7 @@ function buildEnvelopeForState(state: RootState): Envelope {
         const strip = STRIP_BEFORE_WRITE[key] as
             | ((s: RootState[typeof key]) => RootState[typeof key])
             | undefined;
-        slices[key] = (strip ? strip(state[key]) : state[key]) as unknown;
+        slices[key] = omitBlacklistedFields(key, strip ? strip(state[key]) : state[key]);
     }
     return { version: ENVELOPE_VERSION, slices };
 }
@@ -361,7 +379,7 @@ export function installRootPersistence(store: Store<RootState>) {
         const payload: Record<string, unknown> = {};
         for (const key of Object.keys(env.slices) as Array<keyof RootState>) {
             if (PERSIST_BLACKLIST.includes(key)) continue;
-            const raw = env.slices[key];
+            const raw = omitBlacklistedFields(key, env.slices[key]);
             const normalize = NORMALIZE_ON_READ[key] as
                 | ((s: unknown) => unknown)
                 | undefined;
