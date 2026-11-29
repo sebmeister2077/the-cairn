@@ -14,6 +14,7 @@
 
 import colorWorldJson from "@/assets/Elevation/heightmap_20261127_005609/heightmap_20261127_005609.world.json";
 import rawWorldJson from "@/assets/Elevation/heightmap_20261127_005609/heightmap_20261127_005609.h8.world.json";
+import fineWorldJson from "@/assets/Elevation/heightmap_20261127_005609/heightmap_20261127_005609.h8fine.world.json";
 
 import { decodePng } from "../tops-map-view/png";
 import type { ElevationWorld, LoadedElevationRaw } from "./types";
@@ -23,6 +24,8 @@ export const ELEVATION_BASE_NAME = "heightmap_20261127_005609";
 
 const COLOR_FILE = `${ELEVATION_BASE_NAME}.webp`;
 const RAW_FILE = `${ELEVATION_BASE_NAME}.h8.png`;
+/** 6000 px (33.3 blocks/px) height map used by the site search's refinement pass. */
+const FINE_FILE = `${ELEVATION_BASE_NAME}.h8fine.png`;
 
 const publicBucketOrigin = import.meta.env.VITE_PUBLIC_BUCKET_ORIGIN?.replace(/\/+$/, "");
 
@@ -34,6 +37,7 @@ const LOCAL_RASTERS: Record<string, () => Promise<unknown>> = import.meta.env.DE
 
 const COLOR_WORLD = colorWorldJson as ElevationWorld;
 const RAW_WORLD = rawWorldJson as ElevationWorld;
+const FINE_WORLD = fineWorldJson as ElevationWorld;
 
 const R2_REQUIRED = "Elevation rasters are hosted on R2; set VITE_PUBLIC_BUCKET_ORIGIN.";
 
@@ -52,6 +56,21 @@ export function getElevationWorld(): ElevationWorld {
 /** Georef of the raw height raster used for hover + band mode. */
 export function getElevationRawWorld(): ElevationWorld {
     return RAW_WORLD;
+}
+
+/** Georef of the fine (site-search refinement) height raster. */
+export function getElevationFineWorld(): ElevationWorld {
+    return FINE_WORLD;
+}
+
+/** URL of the 8-bit raw height raster (decoded by the site-search worker). */
+export function getElevationRawUrl(): Promise<string> {
+    return rasterUrl(RAW_FILE);
+}
+
+/** URL of the fine height raster, or null when it isn't available. */
+export function getElevationFineUrl(): Promise<string | null> {
+    return rasterUrl(FINE_FILE).catch(() => null);
 }
 
 let colorUrlPromise: Promise<string> | null = null;

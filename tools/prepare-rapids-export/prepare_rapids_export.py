@@ -10,13 +10,16 @@ Outputs (under frontend/src/assets/):
   Elevation/<heightmap_ts>/<heightmap_ts>.h8.png        R2 (gitignored)
   Elevation/<heightmap_ts>/<heightmap_ts>.world.json    tracked (color georef)
   Elevation/<heightmap_ts>/<heightmap_ts>.h8.world.json tracked (raw georef)
+  Elevation/<heightmap_ts>/<heightmap_ts>.h8fine.png    R2 (gitignored, site search)
+  Elevation/<heightmap_ts>/<heightmap_ts>.h8fine.world.json tracked (fine georef)
 
 After running, bump the base-name constants in
 frontend/src/lib/rapids/generated.ts and frontend/src/lib/elevation/loader.ts
-and upload the two Elevation rasters to R2 under `elevation/<heightmap_ts>/`.
+and upload the three Elevation rasters to R2 under `elevation/<heightmap_ts>/`.
 
 Usage:
-  python prepare_rapids_export.py <export-folder> [--color-px 4000] [--raw-px 2000]
+  python prepare_rapids_export.py <export-folder> [--color-px 4000] [--raw-px 2000] [--fine-px 6000]
+  python prepare_rapids_export.py <export-folder> --fine-only
 
 Requires Pillow + numpy.
 """
@@ -88,7 +91,7 @@ def prepare_rapids(src: Path) -> None:
     print(f"rapids: set GENERATED_RAPIDS_BASE_NAME = \"{base}\"")
 
 
-def prepare_heightmap(src: Path, color_px: int, raw_px: int) -> None:
+def prepare_heightmap(src: Path, color_px: int, raw_px: int, fine_px: int, fine_only: bool) -> None:
     folder = newest([p for p in src.glob("heightmap_*") if p.is_dir()])
     if folder is None:
         print("heightmap: no heightmap_<timestamp>/ folder found, skipping")
@@ -98,18 +101,21 @@ def prepare_heightmap(src: Path, color_px: int, raw_px: int) -> None:
     width, height = world["widthPx"], world["heightPx"]
     if width != height or width % raw_px != 0:
         sys.exit(f"heightmap: {width}x{height} must be square and a multiple of --raw-px {raw_px}")
+    if fine_px > 0 and width % fine_px != 0:
+        sys.exit(f"heightmap: {width}x{height} must be a multiple of --fine-px {fine_px}")
     extent_x = width * world["blocksPerPixelX"]
     extent_z = height * world["blocksPerPixelZ"]
 
     out_dir = ASSETS / "Elevation" / base
     out_dir.mkdir(parents=True, exist_ok=True)
 
-    color = Image.open(folder / world["imagePngRelative"]).convert("RGB")
-    if color_px != width:
-        color = color.resize((color_px, color_px), Image.LANCZOS)
     color_out = out_dir / f"{base}.webp"
-    color.save(color_out, "WEBP", quality=80, method=4)
-    print(f"heightmap: color -> {color_out.relative_to(REPO_ROOT)} ({color_out.stat().st_size / 1e6:.1f} MB)")
+    if not fine_only:
+        color = Image.open(folder / world["imagePngRelative"]).convert("RGB")
+        if color_px != width:
+            color = color.resize((color_px, color_px), Image.LANCZOS)
+        color.save(color_out, "WEBP", quality=80, method=4)
+        print(f"heightmap: color -> {color_out.relative_to(REPO_ROOT)} ({color_out.stat().st_size / 1e6:.1f} MB)")
 
     raw = np.asarray(Image.open(folder / world["imageRawPngRelative"]).convert("RGB"))
     heights = raw[..., 0].astype(np.int32) * 256 + raw[..., 1]
@@ -117,11 +123,21 @@ def prepare_heightmap(src: Path, color_px: int, raw_px: int) -> None:
         sys.exit("heightmap: heights exceed 255, an 8-bit raw cannot hold them")
     # Point-sample the centre pixel of each step x step block, matching the
     # exporter's point-sample semantics (an average would invent heights).
-    step = width // raw_px
-    sub = heights[step // 2 :: step, step // 2 :: step][:raw_px, :raw_px].astype(np.uint8)
     raw_out = out_dir / f"{base}.h8.png"
-    Image.fromarray(sub, "L").save(raw_out, optimize=True)
-    print(f"heightmap: raw -> {raw_out.relative_to(REPO_ROOT)} ({raw_out.stat().st_size / 1e6:.1f} MB)")
+    if not fine_only:
+        step = width // raw_px
+        sub = heights[step // 2 :: step, step // 2 :: step][:raw_px, :raw_px].astype(np.uint8)
+        Image.fromarray(sub, "L").save(raw_out, optimize=True)
+        print(f"heightmap: raw -> {raw_out.relative_to(REPO_ROOT)} ({raw_out.stat().st_size / 1e6:.1f} MB)")
+
+    # Finer 8-bit raster for the site search's refinement pass (3x3 samples
+    # per 100-block search cell at the default 6000 px).
+    fine_out = out_dir / f"{base}.h8fine.png"
+    if fine_px > 0:
+        step = width // fine_px
+        fine = heights[step // 2 :: step, step // 2 :: step][:fine_px, :fine_px].astype(np.uint8)
+        Image.fromarray(fine, "L").save(fine_out, optimize=True)
+        print(f"heightmap: fine -> {fine_out.relative_to(REPO_ROOT)} ({fine_out.stat().st_size / 1e6:.1f} MB)")
 
     def georef(px: int, image: str, raw_image: str) -> dict:
         w = dict(world)
@@ -139,14 +155,22 @@ def prepare_heightmap(src: Path, color_px: int, raw_px: int) -> None:
         )
         return w
 
-    (out_dir / f"{base}.world.json").write_text(
-        json.dumps(georef(color_px, color_out.name, raw_out.name), indent=2), encoding="utf-8"
-    )
-    (out_dir / f"{base}.h8.world.json").write_text(
-        json.dumps(georef(raw_px, raw_out.name, raw_out.name), indent=2), encoding="utf-8"
-    )
+    if not fine_only:
+        (out_dir / f"{base}.world.json").write_text(
+            json.dumps(georef(color_px, color_out.name, raw_out.name), indent=2), encoding="utf-8"
+        )
+        (out_dir / f"{base}.h8.world.json").write_text(
+            json.dumps(georef(raw_px, raw_out.name, raw_out.name), indent=2), encoding="utf-8"
+        )
+    if fine_px > 0:
+        (out_dir / f"{base}.h8fine.world.json").write_text(
+            json.dumps(georef(fine_px, fine_out.name, fine_out.name), indent=2), encoding="utf-8"
+        )
     print(f"heightmap: set ELEVATION_BASE_NAME = \"{base}\"")
-    print(f"heightmap: upload {color_out.name} + {raw_out.name} to R2 under elevation/{base}/")
+    uploads = [] if fine_only else [color_out.name, raw_out.name]
+    if fine_px > 0:
+        uploads.append(fine_out.name)
+    print(f"heightmap: upload {' + '.join(uploads)} to R2 under elevation/{base}/")
 
 
 def main() -> None:
@@ -154,12 +178,15 @@ def main() -> None:
     ap.add_argument("export_folder", type=Path)
     ap.add_argument("--color-px", type=int, default=4000)
     ap.add_argument("--raw-px", type=int, default=2000)
+    ap.add_argument("--fine-px", type=int, default=6000, help="site-search refinement raster (0 = skip)")
+    ap.add_argument("--fine-only", action="store_true", help="only (re)write the fine raster + its georef")
     args = ap.parse_args()
     src: Path = args.export_folder
     if not src.is_dir():
         sys.exit(f"not a folder: {src}")
-    prepare_rapids(src)
-    prepare_heightmap(src, args.color_px, args.raw_px)
+    if not args.fine_only:
+        prepare_rapids(src)
+    prepare_heightmap(src, args.color_px, args.raw_px, args.fine_px, args.fine_only)
 
 
 if __name__ == "__main__":

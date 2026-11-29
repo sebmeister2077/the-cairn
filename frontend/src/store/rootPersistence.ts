@@ -26,6 +26,7 @@ import { loadInitialMapViewState } from "./slices/mapView";
 import { DEFAULT_ADMIN_USAGE_FILTERS, DEFAULT_PAGES_FILTERS } from "./slices/adminUsageFilters";
 import { initialRoutePlannerState } from "./slices/routePlanner";
 import { initialElkWalkableState } from "./slices/elkWalkable";
+import { normalizeSiteSearch } from "./slices/siteSearch";
 import { normalizeInsightsFilters } from "./slices/insightsFilters";
 import { normalizeMarketConcentration } from "./slices/marketConcentration";
 import { normalizeMarketFavorites } from "./slices/marketFavorites";
@@ -113,6 +114,9 @@ const STRIP_BEFORE_WRITE: {
         pendingAttest: s.pendingAttest,
         pendingUnattest: s.pendingUnattest,
     }),
+    // Site search: conditions / anchors / prefs / calibration persist; the
+    // panel open + map-pick state always resets on reload.
+    siteSearch: (s) => ({ ...s, isOpen: false, pickAnchor: false }),
 };
 
 /**
@@ -212,6 +216,8 @@ const NORMALIZE_ON_READ: {
         dismissed: s?.dismissed ?? {},
         detailsOpened: s?.detailsOpened ?? {},
     }),
+    // Stored / older site-search state is validated field by field.
+    siteSearch: (s) => normalizeSiteSearch(s),
 };
 
 interface Envelope {

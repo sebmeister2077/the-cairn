@@ -1432,6 +1432,16 @@ function dijkstraAllFrom(aug: AugmentedGraph, source: number) {
     return searchCSR(aug, source, -1, false, null, null);
 }
 
+/** Shortest travel time (seconds, walk + TL hops) from `source` to every
+ *  base TL endpoint, indexed like `graph.xs` / `graph.zs`. Unreachable
+ *  endpoints are `Infinity`. Used by the site search to build "travel time
+ *  from spawn / from an anchor" fields over the whole map. */
+export function travelSecondsFromPoint(graph: TLGraph, source: WorldPoint): Float64Array {
+    const aug = augmentForQuery(graph, source, source);
+    const { dist } = dijkstraAllFrom(aug, aug.startIdx);
+    return dist.slice(0, graph.numNodes);
+}
+
 /** Reconstruct a `RouteResult` walking backwards through the parent
  *  arrays produced by `dijkstraAllFrom`. Returns null if `target` was
  *  never reached. */

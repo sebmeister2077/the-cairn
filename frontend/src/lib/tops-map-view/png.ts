@@ -94,8 +94,74 @@ function unfilter(raw: Uint8Array, width: number, height: number, bpp: number): 
     return out;
 }
 
+/** Raw, unfiltered PNG samples (no RGBA expansion). Lets large single-channel
+ *  rasters (e.g. the site-search height map) be read without quadrupling
+ *  their memory footprint. */
+export interface DecodedSamples {
+    width: number;
+    height: number;
+    /** PNG colour type (0 grey, 2 RGB, 3 palette, 4 grey+alpha, 6 RGBA). */
+    colorType: number;
+    /** Samples per pixel for `colorType`. */
+    channels: number;
+    /** Tightly packed samples, length = width * height * channels. */
+    samples: Uint8Array;
+    palette: Uint8Array | null;
+    transparency: Uint8Array | null;
+}
+
 /** Decode an 8-bit, non-interlaced PNG to RGBA without using a canvas. */
 export async function decodePng(buffer: ArrayBuffer): Promise<DecodedImage> {
+    const { width, height, colorType, samples, palette, transparency } = await decodePngSamples(buffer);
+    const rgba = new Uint8ClampedArray(width * height * 4);
+    const pixelCount = width * height;
+    switch (colorType) {
+        case 0: // greyscale
+            for (let i = 0; i < pixelCount; i++) {
+                const g = samples[i];
+                rgba[i * 4] = g;
+                rgba[i * 4 + 1] = g;
+                rgba[i * 4 + 2] = g;
+                rgba[i * 4 + 3] = 255;
+            }
+            break;
+        case 2: // RGB
+            for (let i = 0; i < pixelCount; i++) {
+                rgba[i * 4] = samples[i * 3];
+                rgba[i * 4 + 1] = samples[i * 3 + 1];
+                rgba[i * 4 + 2] = samples[i * 3 + 2];
+                rgba[i * 4 + 3] = 255;
+            }
+            break;
+        case 3: // palette
+            if (!palette) throw new Error("Palette PNG missing PLTE chunk");
+            for (let i = 0; i < pixelCount; i++) {
+                const idx = samples[i];
+                rgba[i * 4] = palette[idx * 3];
+                rgba[i * 4 + 1] = palette[idx * 3 + 1];
+                rgba[i * 4 + 2] = palette[idx * 3 + 2];
+                rgba[i * 4 + 3] = transparency && idx < transparency.length ? transparency[idx] : 255;
+            }
+            break;
+        case 4: // greyscale + alpha
+            for (let i = 0; i < pixelCount; i++) {
+                const g = samples[i * 2];
+                rgba[i * 4] = g;
+                rgba[i * 4 + 1] = g;
+                rgba[i * 4 + 2] = g;
+                rgba[i * 4 + 3] = samples[i * 2 + 1];
+            }
+            break;
+        case 6: // RGBA
+            rgba.set(samples.subarray(0, pixelCount * 4));
+            break;
+    }
+
+    return { width, height, rgba };
+}
+
+/** Decode an 8-bit, non-interlaced PNG to its raw samples without using a canvas. */
+export async function decodePngSamples(buffer: ArrayBuffer): Promise<DecodedSamples> {
     const bytes = new Uint8Array(buffer);
     for (let i = 0; i < PNG_SIGNATURE.length; i++) {
         if (bytes[i] !== PNG_SIGNATURE[i]) throw new Error("Not a PNG file");
@@ -158,52 +224,7 @@ export async function decodePng(buffer: ArrayBuffer): Promise<DecodedImage> {
 
     const inflated = await inflate(idat);
     const samples = unfilter(inflated, width, height, channels);
-
-    const rgba = new Uint8ClampedArray(width * height * 4);
-    const pixelCount = width * height;
-    switch (colorType) {
-        case 0: // greyscale
-            for (let i = 0; i < pixelCount; i++) {
-                const g = samples[i];
-                rgba[i * 4] = g;
-                rgba[i * 4 + 1] = g;
-                rgba[i * 4 + 2] = g;
-                rgba[i * 4 + 3] = 255;
-            }
-            break;
-        case 2: // RGB
-            for (let i = 0; i < pixelCount; i++) {
-                rgba[i * 4] = samples[i * 3];
-                rgba[i * 4 + 1] = samples[i * 3 + 1];
-                rgba[i * 4 + 2] = samples[i * 3 + 2];
-                rgba[i * 4 + 3] = 255;
-            }
-            break;
-        case 3: // palette
-            if (!palette) throw new Error("Palette PNG missing PLTE chunk");
-            for (let i = 0; i < pixelCount; i++) {
-                const idx = samples[i];
-                rgba[i * 4] = palette[idx * 3];
-                rgba[i * 4 + 1] = palette[idx * 3 + 1];
-                rgba[i * 4 + 2] = palette[idx * 3 + 2];
-                rgba[i * 4 + 3] = transparency && idx < transparency.length ? transparency[idx] : 255;
-            }
-            break;
-        case 4: // greyscale + alpha
-            for (let i = 0; i < pixelCount; i++) {
-                const g = samples[i * 2];
-                rgba[i * 4] = g;
-                rgba[i * 4 + 1] = g;
-                rgba[i * 4 + 2] = g;
-                rgba[i * 4 + 3] = samples[i * 2 + 1];
-            }
-            break;
-        case 6: // RGBA
-            rgba.set(samples.subarray(0, pixelCount * 4));
-            break;
-    }
-
-    return { width, height, rgba };
+    return { width, height, colorType, channels, samples, palette, transparency };
 }
 
 // CRC-32 (PNG spec §15.2) — table built lazily on first encode.

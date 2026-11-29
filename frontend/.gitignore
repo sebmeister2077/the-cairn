@@ -44,3 +44,7 @@ src/assets/RapidsAndElevation/
 src/assets/Elevation/**/*.webp
 src/assets/Elevation/**/*.png
 
+# Site-search stability rasters (min/avg per 100-block cell) are hosted on R2
+# too; see tools/prepare-stability-search/prepare_stability_search.py.
+src/assets/StabilitySearch/**/*.png
+

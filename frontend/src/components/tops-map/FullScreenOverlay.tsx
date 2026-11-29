@@ -45,6 +45,7 @@ import {
 } from "@/store/slices/mapView";
 import { setRoutePlannerOpen, setRouteShowMovementHeatmap } from "@/store/slices/routePlanner";
 import { setSailboatOpen, setSailboatBoatTLEditMode } from "@/store/slices/sailboatRoute";
+import { openSiteSearchPanel } from "@/store/slices/siteSearch";
 import { useRecordedMapFeatures } from "@/hooks/useRecordedMapFeatures";
 import { useTraderClaims } from "@/hooks/useTraderClaims";
 import { formatDuration } from "@/lib/formatting/format-duration";
@@ -309,6 +310,7 @@ export function FullscreenControlsOverlay({
   // Sailboat (water) route planner: an open toggle + the admin "mark
   // boat-friendly TLs" edit mode.
   const sailboatOpen = useAppSelector((s) => s.sailboatRoute.isOpen);
+  const siteSearchOpen = useAppSelector((s) => s.siteSearch.isOpen);
   const boatTLEditMode = useAppSelector((s) => s.sailboatRoute.boatTLEditMode);
   const sailboatRoute = useAppSelector((s) => s.sailboatRoute.route);
   // Active-route signals so the fullscreen Route button can advertise an
@@ -943,6 +945,19 @@ export function FullscreenControlsOverlay({
             <Sailboat className="size-4 mr-1" />
             {t("sailboatPlanner.button")}
           </Button>
+          {showAdvancedMapOptions && (
+            <Button
+              type="button"
+              variant={siteSearchOpen ? "default" : "secondary"}
+              size="sm"
+              className="shadow-md"
+              onClick={() => openSiteSearchPanel(dispatch, !siteSearchOpen)}
+              title={t("siteSearch.openTooltip")}
+            >
+              <Search className="size-4 mr-1" />
+              {t("siteSearch.openButton")}
+            </Button>
+          )}
           {isAdmin && (
             <Button
               type="button"

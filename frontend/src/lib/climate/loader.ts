@@ -80,6 +80,11 @@ export function getClimateWorld(kind: ClimateLayerKind): ClimateWorld {
     return BUNDLED[kind].world;
 }
 
+/** Bundled URL of a layer's raw-encoded PNG (decoded by the site-search worker). */
+export function getClimateRawUrl(kind: ClimateLayerKind): string {
+    return BUNDLED[kind].rawPngUrl;
+}
+
 const colorCache = new Map<ClimateLayerKind, Promise<LoadedClimateColor>>();
 const rawCache = new Map<ClimateLayerKind, Promise<LoadedClimateRaw>>();
 

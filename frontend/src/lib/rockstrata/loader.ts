@@ -33,6 +33,13 @@ export function getLayerLegend(kind: RockStrataLayerKind) {
     return BUNDLED[kind]?.meta.legend ?? null;
 }
 
+/** Bundled rock-map PNG URL + georef + legend (for the site-search worker). */
+export function getRockMapSource(kind: RockStrataLayerKind = "rock") {
+    const triplet = BUNDLED[kind];
+    if (!triplet) return null;
+    return { url: triplet.pngUrl, world: triplet.world, legend: triplet.meta.legend };
+}
+
 const cache = new Map<RockStrataLayerKind, Promise<LoadedRockMap>>();
 
 async function decode(triplet: BundledTriplet, kind: RockStrataLayerKind): Promise<LoadedRockMap> {

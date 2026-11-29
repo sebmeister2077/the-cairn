@@ -1,5 +1,6 @@
 import { memo } from "react";
-import { SlidersHorizontal } from "lucide-react";
+import { Search, SlidersHorizontal } from "lucide-react";
+import { Button } from "@/components/ui/button";
 import { Label } from "@/components/ui/label";
 import { Switch } from "@/components/ui/switch";
 import { CollapsibleSection } from "@/components/tops-map/CollapsibleSection";
@@ -70,6 +71,9 @@ interface AdvancedLayersSectionProps {
   elevationVisible: boolean;
   elevationHoverCoords: { x: number; z: number } | null;
   elevationHoverSample: ElevationSample | null;
+  /** "Find a location" multi-criteria search panel. */
+  siteSearchOpen: boolean;
+  onToggleSiteSearch: () => void;
 }
 
 /** Advanced-only overlay controls (oceans, broken TLs, rapids, claims,
@@ -120,6 +124,8 @@ export const AdvancedLayersSection = memo(function AdvancedLayersSection({
   elevationVisible,
   elevationHoverCoords,
   elevationHoverSample,
+  siteSearchOpen,
+  onToggleSiteSearch,
 }: AdvancedLayersSectionProps) {
   const { t } = useTranslation();
   return (
@@ -127,6 +133,19 @@ export const AdvancedLayersSection = memo(function AdvancedLayersSection({
       title={t("topsMap.layerGroups.worldData")}
       icon={<SlidersHorizontal className="size-4 text-muted-foreground" />}
     >
+      {showAdvancedMapOptions && (
+        <Button
+          type="button"
+          size="sm"
+          variant={siteSearchOpen ? "default" : "outline"}
+          className="w-full justify-start gap-2"
+          onClick={onToggleSiteSearch}
+          title={t("siteSearch.openTooltip")}
+        >
+          <Search className="size-4" />
+          {t("siteSearch.openButton")}
+        </Button>
+      )}
       {showAdvancedMapOptions && (
         <div className="flex items-center gap-2 rounded-md border px-3 py-2 text-sm">
           <Switch

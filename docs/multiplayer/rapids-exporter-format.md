@@ -401,9 +401,13 @@ A new game version that changes world generation means re-running both. Compare 
      bundled as a lazy chunk.
    - `frontend/src/assets/Elevation/<heightmap_ts>/`:
      - a 4000 px colour WebP and a 2000 px 8-bit raw PNG. These are gitignored.
+     - a 6000 px 8-bit `.h8fine.png` (33.3 blocks/px) that the map's "Find a location" site
+       search uses to refine matches. Also gitignored. Pass `--fine-px 0` to skip it, or
+       `--fine-only` to (re)generate just this raster for an existing export.
      - their `*.world.json` georef files. These are committed.
-3. Upload the `.webp` and `.h8.png` files to the public R2 bucket under
+3. Upload the `.webp`, `.h8.png` and `.h8fine.png` files to the public R2 bucket under
    `elevation/<heightmap_ts>/`. `vite dev` serves the local copies, so the overlay works before
-   the upload. Production builds only read from R2.
+   the upload. Production builds only read from R2. Without `.h8fine.png` the site search still
+   works but refines elevation-based conditions at 100-block resolution.
 4. If the timestamps changed, update the import paths and base names in
    `frontend/src/lib/rapids/generated.ts` and `frontend/src/lib/elevation/loader.ts`.

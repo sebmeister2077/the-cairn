@@ -47,6 +47,7 @@ import { rockPricingSlice } from "./slices/rockPricing";
 import { dateFormatSlice } from "./slices/dateFormat";
 import { drawingSlice } from "./slices/drawing";
 import { promoSlice } from "./slices/promo";
+import { siteSearchSlice } from "./slices/siteSearch";
 
 // `combineReducers` lets us derive `RootState` *before* `store` is built,
 // which is essential because `loadPersistedRoot()` (and so the
@@ -79,6 +80,7 @@ const rootReducer = combineReducers({
     dateFormat: dateFormatSlice.reducer,
     drawing: drawingSlice.reducer,
     promo: promoSlice.reducer,
+    siteSearch: siteSearchSlice.reducer,
 });
 
 export type RootState = ReturnType<typeof rootReducer>;

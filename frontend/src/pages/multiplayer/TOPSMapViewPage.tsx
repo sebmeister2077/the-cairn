@@ -195,6 +195,10 @@ import { useDrawingViewerProps } from "@/components/tops-map/drawing/useDrawingV
 import { MapDrawingUi } from "@/components/tops-map/drawing/MapDrawingUi";
 import { useTranslation } from "@/lib/i18n";
 import { RoutePlannerPanel } from "@/components/tops-map/RoutePlannerPanel";
+import { SiteFinderPanel } from "@/components/tops-map/site-search/SiteFinderPanel";
+import { SiteSearchOverlayLayer } from "@/components/tops-map/site-search/SiteSearchOverlayLayer";
+import { useSiteSearch } from "@/hooks/useSiteSearch";
+import { addSiteAnchors, openSiteSearchPanel, setSitePickAnchor } from "@/store/slices/siteSearch";
 import { decodeRouteShareParams, ROUTE_SHARE_PARAM_KEYS } from "@/lib/routing/route-share";
 import { GoToDialog } from "@/components/tops-map-viewer/GoToDialog";
 import { ExitPreviewButton } from "@/components/tops-map-viewer/ExitPreviewButton";
@@ -2053,10 +2057,38 @@ export function TOPSMapViewPage() {
   // it. Only meaningful for admins (the panel + hook are gated on `isAdmin`).
   const areaTool = useAdminTraderAreaTool(isAdmin);
   const areaPickActive = isAdmin && areaTool.picking;
+
+  // "Find a location" multi-criteria site search (worker-driven).
+  const siteSearch = useSiteSearch();
+  const siteSearchOpen = useAppSelector((s) => s.siteSearch.isOpen);
+  const sitePickAnchor = useAppSelector((s) => s.siteSearch.pickAnchor);
+  const siteAnchors = useAppSelector((s) => s.siteSearch.settings.anchors);
+  const siteOpacity = useAppSelector((s) => s.siteSearch.opacity);
+  const toggleSiteSearch = useCallback(
+    () => openSiteSearchPanel(dispatch, !siteSearchOpen),
+    [dispatch, siteSearchOpen],
+  );
+  const siteMasks = siteSearch.result?.masks ?? [];
+  const siteLayerVisible =
+    !previewActive && (siteSearchOpen || siteAnchors.length > 0) && (siteMasks.length > 0 || siteAnchors.length > 0);
+  useEffect(() => {
+    if (!sitePickAnchor) return;
+    const onKey = (e: KeyboardEvent) => {
+      if (e.key === "Escape") dispatch(setSitePickAnchor(false));
+    };
+    window.addEventListener("keydown", onKey);
+    return () => window.removeEventListener("keydown", onKey);
+  }, [sitePickAnchor, dispatch]);
+
   const handleMapWorldClick = useCallback(
     (x: number, z: number) => {
       if (previewPickEpicenter) {
         dispatch(setPickedEpicenter({ x: Math.round(x), z: Math.round(z) }));
+        return;
+      }
+      if (sitePickAnchor) {
+        dispatch(addSiteAnchors([{ x: Math.round(x), z: Math.round(z), label: "" }]));
+        dispatch(setSitePickAnchor(false));
         return;
       }
       if (areaPickActive) {
@@ -2076,6 +2108,7 @@ export function TOPSMapViewPage() {
     [
       previewPickEpicenter,
       dispatch,
+      sitePickAnchor,
       areaPickActive,
       areaTool,
       handleRouteWorldClick,
@@ -2345,6 +2378,8 @@ export function TOPSMapViewPage() {
                 elevationVisible={elevationVisible}
                 elevationHoverCoords={elevationVisible ? climateHoverCoords : null}
                 elevationHoverSample={elevationHoverSample}
+                siteSearchOpen={siteSearchOpen}
+                onToggleSiteSearch={toggleSiteSearch}
               />
             )}
             <LandmarkManagementCard onLandmarksChanged={reloadLandmarks} />
@@ -2437,9 +2472,22 @@ export function TOPSMapViewPage() {
                   />
                 ) : null
               }
-              overlayRenderAbove={({ imgNatural, stats: wcStats }) =>
+              overlayRenderAbove={({ zoom, imgNatural, stats: wcStats }) =>
                 wcStats && imgNatural.w > 0 && imgNatural.h > 0 ? (
                   <>
+                    {siteLayerVisible ? (
+                      <SiteSearchOverlayLayer
+                        stats={wcStats}
+                        imageWidth={imgNatural.w}
+                        imageHeight={imgNatural.h}
+                        zoom={zoom}
+                        masks={siteMasks}
+                        opacity={siteOpacity}
+                        candidates={siteSearch.result?.data.candidates ?? []}
+                        anchors={siteAnchors}
+                        selectedRank={siteSearch.selectedRank}
+                      />
+                    ) : null}
                     {rockStrataVisible ? (
                       <RockStrataOverlayLayer
                         bounds={rockStrataOverlay.overlayBounds}
@@ -2530,7 +2578,7 @@ export function TOPSMapViewPage() {
               cursorMode={
                 previewPickEpicenter
                   ? "pick"
-                  : areaPickActive
+                  : sitePickAnchor || areaPickActive
                     ? "pick"
                     : routePickMode || sailboatPickMode
                       ? "pick"
@@ -2769,6 +2817,7 @@ export function TOPSMapViewPage() {
           onStopEditing={() => setEditingGroupingId(null)}
         />
         <RoutePlannerPanel />
+        <SiteFinderPanel search={siteSearch} traderColors={traderColors} />
         <SailboatRoutePlannerPanel
           baseUrl={effectiveWcUrl}
           ext={effectiveTileFormat}
