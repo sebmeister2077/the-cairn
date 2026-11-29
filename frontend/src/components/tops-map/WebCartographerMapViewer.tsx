@@ -8,7 +8,8 @@ import {
   type CSSProperties,
 } from "react";
 import { Button } from "@/components/ui/button";
-import { ZoomIn, ZoomOut, RotateCcw, Crosshair, Maximize2 } from "lucide-react";
+import { ZoomIn, ZoomOut, RotateCcw, Crosshair } from "lucide-react";
+import { FullscreenCtaButton } from "@/components/tops-map/FullscreenCtaButton";
 import { TLLegendButton } from "@/components/tops-map-viewer/TLLegendButton";
 import { useAppDispatch, useReduxState } from "@/store/hooks";
 import { setShowFullscreen as setShowFullscreenAction } from "@/store/slices/mapView";
@@ -2638,17 +2639,10 @@ export function WebCartographerMapViewer({
         </span>
         <div className="ml-auto flex items-center gap-2">
           {showFullscreenControl && !isFullscreen && (
-            <Button
-              type="button"
-              variant="default"
-              size="sm"
+            <FullscreenCtaButton
               className="hidden sm:inline-flex"
               onClick={() => setIsFullscreen(true)}
-              title={t("topsMap.enterFullscreenMapView")}
-            >
-              <Maximize2 className="size-4 mr-1" />
-              {t("topsMap.fullscreen")}
-            </Button>
+            />
           )}
           <div
             className={`grid transition-[grid-template-columns,opacity] duration-300 ease-out ${
@@ -2706,21 +2700,11 @@ export function WebCartographerMapViewer({
         {showFullscreenControl && !isFullscreen && (
           // Mobile: a floating fullscreen button on the map itself, so it's
           // always reachable without hunting through the wrapped toolbar.
-          // `stopPropagation` on pointerdown keeps the container's drag
-          // handler from pointer-capturing the tap (which would swallow the
-          // button's click on touch).
-          <Button
-            type="button"
-            variant="default"
-            size="icon"
-            className="sm:hidden absolute top-2 right-2 z-20 shadow-lg"
-            onPointerDown={(e) => e.stopPropagation()}
+          <FullscreenCtaButton
+            variant="floating"
+            className="sm:hidden absolute top-2 right-2 z-20"
             onClick={() => setIsFullscreen(true)}
-            aria-label={t("topsMap.enterFullscreenMapView")}
-            title={t("topsMap.enterFullscreenMapView")}
-          >
-            <Maximize2 className="size-5" />
-          </Button>
+          />
         )}
         {(overlay || overlayRender) && (
           // Rendered BEFORE the canvas in DOM order so it stacks below the

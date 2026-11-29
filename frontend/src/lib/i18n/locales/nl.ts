@@ -1248,6 +1248,10 @@ const nl = {
         reload: "Herladen",
         fullscreen: "Volledig scherm",
         enterFullscreenMapView: "Volledig scherm kaartview openen",
+        openFullMap: "Volledige kaart openen",
+        openFullMapSubtitle: "Meer ruimte, lagen & tools",
+        openFullMapHint:
+            "Ga naar volledig scherm: de kaart vult je scherm en ontgrendelt extra lagen (klimaat, hoogte, stroomversnellingen, spelersclaims, veiling-heatmap) plus zoeken naar oriëntatiepunten.",
         exitFullscreen: "Volledig scherm verlaten",
         zoomOut: "Uitzoomen",
         zoomIn: "Inzoomen",

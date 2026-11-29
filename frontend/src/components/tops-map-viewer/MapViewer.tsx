@@ -1,6 +1,7 @@
 import { useState, useRef, useCallback, useEffect, useMemo } from "react";
 import { Button } from "@/components/ui/button";
-import { ZoomIn, ZoomOut, RotateCcw, Crosshair, Loader2, Maximize2 } from "lucide-react";
+import { ZoomIn, ZoomOut, RotateCcw, Crosshair, Loader2 } from "lucide-react";
+import { FullscreenCtaButton } from "@/components/tops-map/FullscreenCtaButton";
 import { TLLegendButton } from "@/components/tops-map-viewer/TLLegendButton";
 import { useAppDispatch, useReduxState } from "@/store/hooks";
 import { setShowFullscreen as setShowFullscreenAction } from "@/store/slices/mapView";
@@ -2234,15 +2235,7 @@ export function MapViewer({
         )}
         <div className="ml-auto flex items-center gap-2">
           {showFullscreenControl && !isFullscreen && (
-            <Button
-              type="button"
-              variant="default"
-              onClick={() => setIsFullscreen(true)}
-              title={t("topsMap.enterFullscreenMapView")}
-            >
-              <Maximize2 className="size-4 mr-1" />
-              {t("topsMap.fullscreen")}
-            </Button>
+            <FullscreenCtaButton onClick={() => setIsFullscreen(true)} />
           )}
           <div
             className={`grid transition-[grid-template-columns,opacity] duration-300 ease-out ${

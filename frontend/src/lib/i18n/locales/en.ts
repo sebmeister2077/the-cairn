@@ -1466,6 +1466,10 @@ export const en = {
         reload: "Reload",
         fullscreen: "Fullscreen",
         enterFullscreenMapView: "Enter fullscreen map view",
+        openFullMap: "Open full map",
+        openFullMapSubtitle: "More room, layers & tools",
+        openFullMapHint:
+            "Go fullscreen: the map fills your screen and unlocks extra layers (climate, elevation, rapids, player claims, auction heatmap) plus landmark search.",
         exitFullscreen: "Exit fullscreen",
         zoomOut: "Zoom out",
         zoomIn: "Zoom in",
