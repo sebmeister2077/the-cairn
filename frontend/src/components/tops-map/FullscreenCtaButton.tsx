@@ -15,7 +15,7 @@ interface FullscreenCtaButtonProps {
 
 /**
  * "Open full map" call-to-action. Spells out what fullscreen gives the user
- * (more room + the fullscreen-only layers/tools) instead of a bare
+ * (a bigger map with the controls floating on top) instead of a bare
  * "Fullscreen" label, and briefly pulses to draw the eye on first render.
  */
 export function FullscreenCtaButton({

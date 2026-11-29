@@ -1467,9 +1467,9 @@ export const en = {
         fullscreen: "Fullscreen",
         enterFullscreenMapView: "Enter fullscreen map view",
         openFullMap: "Open full map",
-        openFullMapSubtitle: "More room, layers & tools",
+        openFullMapSubtitle: "Bigger map, controls on top",
         openFullMapHint:
-            "Go fullscreen: the map fills your screen and unlocks extra layers (climate, elevation, rapids, player claims, auction heatmap) plus landmark search.",
+            "Go fullscreen: the map fills your whole screen with every layer toggle floating on top (no scrolling back and forth), plus live climate & elevation readouts under your cursor.",
         exitFullscreen: "Exit fullscreen",
         zoomOut: "Zoom out",
         zoomIn: "Zoom in",

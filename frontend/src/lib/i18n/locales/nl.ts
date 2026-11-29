@@ -1249,9 +1249,9 @@ const nl = {
         fullscreen: "Volledig scherm",
         enterFullscreenMapView: "Volledig scherm kaartview openen",
         openFullMap: "Volledige kaart openen",
-        openFullMapSubtitle: "Meer ruimte, lagen & tools",
+        openFullMapSubtitle: "Grotere kaart, bediening erbovenop",
         openFullMapHint:
-            "Ga naar volledig scherm: de kaart vult je scherm en ontgrendelt extra lagen (klimaat, hoogte, stroomversnellingen, spelersclaims, veiling-heatmap) plus zoeken naar oriëntatiepunten.",
+            "Ga naar volledig scherm: de kaart vult je hele scherm met alle laagschakelaars er zwevend bovenop (geen heen-en-weer scrollen), plus live klimaat- en hoogtewaarden onder je cursor.",
         exitFullscreen: "Volledig scherm verlaten",
         zoomOut: "Uitzoomen",
         zoomIn: "Inzoomen",
