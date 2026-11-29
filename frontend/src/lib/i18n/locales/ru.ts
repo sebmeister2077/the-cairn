@@ -1241,6 +1241,7 @@ const ru = {
         resetView: "Сбросить вид",
         centerOnOrigin: "Центрировать на 0, 0",
         centerOnCoordinate: "Центрировать на ({x}, {z})",
+        mapCenterCoords: "Центр карты (курсор вне карты)",
         scrollToZoomDragToPan: "Прокрутка для масштаба · Перетаскивание для панорамирования",
         enhancing: "Улучшается...",
         jumpToCoordinateShortcut: "Перейти к координате (Ctrl+G)",

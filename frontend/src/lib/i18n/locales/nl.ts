@@ -1258,6 +1258,7 @@ const nl = {
         resetView: "Weergave resetten",
         centerOnOrigin: "Centreren op 0, 0",
         centerOnCoordinate: "Centreren op ({x}, {z})",
+        mapCenterCoords: "Kaartmidden (cursor buiten de kaart)",
         scrollToZoomDragToPan: "Scroll om te zoomen · Sleep om te pannen",
         enhancing: "Verbeteren...",
         jumpToCoordinateShortcut: "Naar coördinaat springen (Ctrl+G)",

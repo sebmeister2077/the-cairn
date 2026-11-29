@@ -1476,6 +1476,7 @@ export const en = {
         resetView: "Reset view",
         centerOnOrigin: "Center on 0, 0",
         centerOnCoordinate: "Center on ({x}, {z})",
+        mapCenterCoords: "Map center (cursor outside map)",
         scrollToZoomDragToPan: "Scroll to zoom · Drag to pan",
         enhancing: "Enhancing...",
         jumpToCoordinateShortcut: "Jump to coordinate (Ctrl+G)",

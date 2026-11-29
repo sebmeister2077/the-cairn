@@ -1208,6 +1208,7 @@ const fr = {
         "resetView": "Réinitialiser la vue",
         "centerOnOrigin": "Centrer sur 0, 0",
         "centerOnCoordinate": "Center on ({x}, {z})",
+        "mapCenterCoords": "Centre de la carte (curseur hors de la carte)",
         "scrollToZoomDragToPan": "Défilez pour zoomer · Faites glisser pour déplacer",
         "enhancing": "Amélioration...",
         "jumpToCoordinateShortcut": "Aller à la coordonnée (Ctrl+G)",
