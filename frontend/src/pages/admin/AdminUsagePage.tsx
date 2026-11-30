@@ -1,14 +1,18 @@
 import { PromoSection } from "@/components/admin/usage/PromoSection";
 import { SavedRoutesSection } from "@/components/admin/usage/SavedRoutesSection";
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card";
+import { Popover, PopoverContent, PopoverTrigger } from "@/components/ui/popover";
 import { Tabs, TabsList, TabsTrigger } from "@/components/ui/tabs";
 import { DateRangeBar } from "@/components/usage/DateRangeBar";
 import { GranularityToggle } from "@/components/usage/GranularityToggle";
+import { IdentityToggle } from "@/components/usage/IdentityToggle";
+import type { UsageIdentity } from "@/components/usage/identity";
 import { AccountsSection } from "@/components/usage/sections/UsageAccountsSection";
 import { AdminActivitySection } from "@/components/usage/sections/UsageAdminActivitySection";
 import { ContributionsSection } from "@/components/usage/sections/UsageContributionsSection";
 import { DownloadsSection } from "@/components/usage/sections/UsageDownloadSection";
 import { EntitiesSection } from "@/components/usage/sections/UsageItemPlayerSection";
+import { IdentitiesSection } from "@/components/usage/sections/UsageIdentitiesSection";
 import { UsageMapLayersSection } from "@/components/usage/sections/UsageMapLayersSection";
 import { ModerationSection } from "@/components/usage/sections/UsageModerationSection";
 import { OverviewSection } from "@/components/usage/sections/UsageOverviewSection";
@@ -19,6 +23,7 @@ import { UsageSiteSearchSection } from "@/components/usage/sections/UsageSiteSea
 import { TopActorsSection } from "@/components/usage/sections/UsageTopActorsSection";
 import { type UsageGranularity } from "@/lib/helpers/api";
 import { MONTH_MS } from "@/lib/constants/time";
+import { Info } from "lucide-react";
 import { useState } from "react";
 import { useSearchParams } from "react-router-dom";
 /**
@@ -30,6 +35,7 @@ import { useSearchParams } from "react-router-dom";
  */
 type SectionKey =
   | "overview"
+  | "identities"
   | "contributions"
   | "pages"
   | "entities"
@@ -47,6 +53,7 @@ type SectionKey =
 
 const SECTIONS: { key: SectionKey; label: string }[] = [
   { key: "overview", label: "Overview" },
+  { key: "identities", label: "Real Users" },
   { key: "contributions", label: "Contributions" },
   { key: "pages", label: "Pages" },
   { key: "entities", label: "Items & Players" },
@@ -67,6 +74,8 @@ export type UsageSectionProps = {
   from: string;
   to: string;
   granularity: UsageGranularity;
+  /** How "distinct users" are counted (Overview headline, Real Users tab). */
+  identity?: UsageIdentity;
 };
 function defaultWindow(): Pick<UsageSectionProps, "from" | "to"> {
   const to = new Date();
@@ -102,6 +111,7 @@ export function AdminUsagePage({ promoOnly = false }: { promoOnly?: boolean }) {
   };
   const [range, setRange] = useState<Pick<UsageSectionProps, "from" | "to">>(defaultWindow);
   const [granularity, setGranularity] = useState<UsageGranularity>("day");
+  const [identity, setIdentity] = useState<UsageIdentity>("merged");
 
   return (
     <div className="space-y-6">
@@ -114,7 +124,44 @@ export function AdminUsagePage({ promoOnly = false }: { promoOnly?: boolean }) {
         </CardHeader>
         <CardContent className="space-y-4">
           <DateRangeBar value={range} onChange={setRange} />
-          <GranularityToggle value={granularity} onChange={setGranularity} />
+          <div className="flex flex-wrap items-center gap-3">
+            <GranularityToggle value={granularity} onChange={setGranularity} />
+            {!promoOnly && (
+              <div className="flex items-center gap-2">
+                <span className="text-xs text-muted-foreground">Count users by</span>
+                <Popover>
+                  <PopoverTrigger
+                    type="button"
+                    aria-label="About user counting methods"
+                    className="inline-flex size-6 items-center justify-center rounded-full text-muted-foreground hover:text-foreground focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ring"
+                  >
+                    <Info className="size-4" aria-hidden="true" />
+                  </PopoverTrigger>
+                  <PopoverContent side="bottom" align="start" className="max-h-[70vh] w-80 max-w-[90vw] space-y-2 overflow-y-auto text-xs">
+                    <p className="font-semibold">How users are counted</p>
+                    <p><strong>API key:</strong> distinct keys; one person may have multiple keys.</p>
+                    <p><strong>IP:</strong> distinct hashed IP addresses; shared networks and IP changes affect the count.</p>
+                    <p><strong>Fingerprint:</strong> distinct browser fingerprints, not necessarily distinct people.</p>
+                    <p>
+                      <strong>Merged:</strong> an estimate that groups keys sharing a fingerprint,
+                      or fingerprints sharing both a hardware fingerprint and an IP. An IP alone
+                      does not merge identified users. Anonymous IP-only activity is counted
+                      separately only if no identified activity shares that IP in the same time bucket.
+                    </p>
+                    <p>For example, two keys seen with the same fingerprint count as one merged user.</p>
+                    <p className="text-muted-foreground">
+                      Fingerprints can change or match different devices. Historical data and
+                      visitors without analytics consent may not have one.
+                    </p>
+                    <p className="text-muted-foreground">
+                      This setting affects the Overview user count and Real Users chart.
+                    </p>
+                  </PopoverContent>
+                </Popover>
+                <IdentityToggle value={identity} onChange={setIdentity} />
+              </div>
+            )}
+          </div>
         </CardContent>
       </Card>
 
@@ -129,7 +176,20 @@ export function AdminUsagePage({ promoOnly = false }: { promoOnly?: boolean }) {
       </Tabs>
 
       {section === "overview" && (
-        <OverviewSection from={range.from} to={range.to} granularity={granularity} />
+        <OverviewSection
+          from={range.from}
+          to={range.to}
+          granularity={granularity}
+          identity={identity}
+        />
+      )}
+      {section === "identities" && (
+        <IdentitiesSection
+          from={range.from}
+          to={range.to}
+          granularity={granularity}
+          identity={identity}
+        />
       )}
       {section === "route_planner" && (
         <UsageRoutePlannerSection from={range.from} to={range.to} granularity={granularity} />

@@ -10,7 +10,7 @@ import {
     type ConsentValue,
 } from "@/store/slices/consent";
 
-export const CONSENT_VERSION = "1";
+export { CONSENT_VERSION } from "@/store/slices/consent";
 
 export type { ConsentValue } from "@/store/slices/consent";
 

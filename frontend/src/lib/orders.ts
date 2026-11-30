@@ -13,7 +13,8 @@ import {
     type UseQueryResult,
 } from "@tanstack/react-query";
 
-import { API_BASE, ApiError, authHeaders, handleResponse } from "@/lib/helpers/api";
+import { ApiError, handleResponse } from "@/lib/helpers/api";
+import { apiFetch } from "@/lib/helpers/http";
 import type {
     CreateOrderPayload,
     MessageKind,
@@ -34,10 +35,7 @@ function isNotFound(err: unknown): boolean {
 }
 
 async function getJson<T>(path: string, signal?: AbortSignal): Promise<T> {
-    const res = await fetch(`${API_BASE}/orders${path}`, {
-        headers: authHeaders(),
-        signal,
-    });
+    const res = await apiFetch(`/orders${path}`, { signal });
     return (await handleResponse(res)).json();
 }
 
@@ -46,11 +44,9 @@ async function sendJson<T>(
     method: "POST" | "PATCH" | "PUT" | "DELETE",
     body?: unknown,
 ): Promise<T> {
-    const res = await fetch(`${API_BASE}/orders${path}`, {
+    const res = await apiFetch(`/orders${path}`, {
         method,
-        headers: authHeaders(
-            body !== undefined ? { "Content-Type": "application/json" } : undefined,
-        ),
+        headers: body !== undefined ? { "Content-Type": "application/json" } : undefined,
         body: body !== undefined ? JSON.stringify(body) : undefined,
     });
     return (await handleResponse(res)).json();

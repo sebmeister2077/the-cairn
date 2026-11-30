@@ -14,6 +14,7 @@ from pydantic import BaseModel
 
 from ..auth import _get_client_ip, _hash_ip
 from ..config import settings
+from ..core import client_fingerprint, usage_events
 from ..core import database as db
 
 router = APIRouter()
@@ -114,6 +115,16 @@ async def claim_invite(token: str, request: Request):
     if link["revoked"]:
         raise HTTPException(status_code=410, detail="This invite link has been revoked")
 
+    # The frontend always sends X-Client-FP on claims (abuse prevention). Only
+    # *manual* admin bans are enforced here; everything else is observe-only.
+    fp = client_fingerprint.current()
+    ip_hash = _hash_ip(_get_client_ip(request))
+    if fp is not None and client_fingerprint.is_banned(fp.fp_hash):
+        raise HTTPException(
+            status_code=403,
+            detail="This browser has been blocked from creating new keys.",
+        )
+
     # Production-only guard: if this IP has already created several still-active
     # accounts via invite links, recycle one of those existing keys instead of
     # minting a new one. This throttles self-serve account farming from a single
@@ -121,10 +132,10 @@ async def claim_invite(token: str, request: Request):
     # the flow can be exercised locally with many throwaway accounts. Done
     # *before* claim_invite_link so a recycled hand-back never consumes a use.
     if settings.IS_PRODUCTION:
-        ip_hash = _hash_ip(_get_client_ip(request))
         existing = db.list_active_invite_keys_for_ip(ip_hash)
         if len(existing) >= _RECYCLE_AFTER_ACTIVE_ACCOUNTS:
             recycled = existing[0]
+            _record_claim(recycled["key"], recycled.get("id"), ip_hash, fp, recycled=True)
             return ClaimResponse(
                 key=recycled["key"],
                 permissions=recycled["permissions"],
@@ -141,12 +152,29 @@ async def claim_invite(token: str, request: Request):
 
     new_key = secrets.token_urlsafe(32)
     name = f"Invite: {link['name']}"
-    db.create_api_key(
+    row = db.create_api_key(
         new_key,
         name,
         link["permissions"],
         False,
         source_invite_token=token,
     )
+    _record_claim(new_key, (row or {}).get("id"), ip_hash, fp, recycled=False)
 
     return ClaimResponse(key=new_key, permissions=link["permissions"], invite_name=link["name"])
+
+
+def _record_claim(key: str, key_id, ip_hash: str, fp, *, recycled: bool) -> None:
+    """Analytics for a claim: usage event + sighting linking the key to the
+    browser fingerprint (the claim request itself carries no API key, so
+    the middleware's sighting can't make this link)."""
+    usage_events.record(
+        "auth.key_claimed",
+        actor_api_key_id=key_id,
+        ip_hash=ip_hash,
+        metadata={"recycled": recycled, "has_fp": fp is not None},
+    )
+    if fp is not None:
+        due = client_fingerprint.note_sighting(fp, key, ip_hash)
+        if due is not None:
+            client_fingerprint.persist_sighting(*due)

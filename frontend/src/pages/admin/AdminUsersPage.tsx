@@ -1,6 +1,8 @@
 import { BanDialog } from "@/components/admin/BanDialog";
 import { FilterToggle } from "@/components/admin/FilterToggle";
+import { FingerprintBanDialog } from "@/components/admin/FingerprintBanDialog";
 import { FlagsDialog } from "@/components/admin/FlagsDialog";
+import { LinkedKeysDialog } from "@/components/admin/LinkedKeysDialog";
 import { PermissionsDialog } from "@/components/admin/PermissionsDialog";
 import { RekeyResultDialog } from "@/components/admin/RekeyResultDialog";
 import { SiblingsDialog } from "@/components/admin/SiblingsDialog";
@@ -55,6 +57,8 @@ export function AdminUsersPage() {
   );
 
   const [banTarget, setBanTarget] = useState<AdminUserListItem | null>(null);
+  const [fpBanTarget, setFpBanTarget] = useState<AdminUserListItem | null>(null);
+  const [linkedTarget, setLinkedTarget] = useState<AdminUserListItem | null>(null);
   const [siblingTarget, setSiblingTarget] = useState<AdminUserListItem | null>(null);
   const [historyTarget, setHistoryTarget] = useState<AdminUserListItem | null>(null);
   const [flagsTarget, setFlagsTarget] = useState<AdminUserListItem | null>(null);
@@ -260,6 +264,9 @@ export function AdminUsersPage() {
                   <Button size="sm" variant="outline" onClick={() => setSiblingTarget(u)}>
                     Siblings
                   </Button>
+                  <Button size="sm" variant="outline" onClick={() => setLinkedTarget(u)}>
+                    Linked keys
+                  </Button>
                   <Button size="sm" variant="outline" onClick={() => setHistoryTarget(u)}>
                     History
                   </Button>
@@ -289,6 +296,9 @@ export function AdminUsersPage() {
                   <Button size="sm" variant="destructive" onClick={() => setBanTarget(u)}>
                     Ban IP
                   </Button>
+                  <Button size="sm" variant="destructive" onClick={() => setFpBanTarget(u)}>
+                    Ban fingerprint
+                  </Button>
                 </div>
               </div>
             </CardContent>
@@ -306,6 +316,19 @@ export function AdminUsersPage() {
       />
 
       <SiblingsDialog target={siblingTarget} onClose={() => setSiblingTarget(null)} />
+
+      <LinkedKeysDialog target={linkedTarget} onClose={() => setLinkedTarget(null)} />
+
+      <FingerprintBanDialog
+        target={fpBanTarget}
+        onClose={() => setFpBanTarget(null)}
+        onDone={() => {
+          queryClient.invalidateQueries({ queryKey: ["admin-users"] });
+          queryClient.invalidateQueries({ queryKey: ["admin-user-stats"] });
+          queryClient.invalidateQueries({ queryKey: ["admin-fingerprint-bans"] });
+          queryClient.invalidateQueries({ queryKey: ["admin-user-fingerprints"] });
+        }}
+      />
 
       <UserHistoryDialog target={historyTarget} onClose={() => setHistoryTarget(null)} />
 

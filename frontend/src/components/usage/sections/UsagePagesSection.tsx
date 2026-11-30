@@ -28,6 +28,7 @@ const SORT_OPTIONS: { value: string; label: string }[] = [
   { value: "views", label: "Views" },
   { value: "distinct_actors", label: "Distinct actors" },
   { value: "distinct_ips", label: "Distinct IPs" },
+  { value: "distinct_fps", label: "Distinct fingerprints" },
   { value: "path", label: "Path (A→Z)" },
 ];
 export function PagesSection(props: UsageSectionProps) {
@@ -122,7 +123,8 @@ export function PagesSection(props: UsageSectionProps) {
           <CardTitle>Most visited pages</CardTitle>
           <CardDescription>
             Click a row to drill into a single route. Distinct actors = signed-in API keys; distinct
-            IPs = unique hashed visitor IPs.
+            IPs = unique hashed visitor IPs; fingerprints = unique browsers (consented visitors only,
+            since fingerprinting shipped).
           </CardDescription>
         </CardHeader>
         <CardContent className="space-y-3">
@@ -213,6 +215,7 @@ export function PagesSection(props: UsageSectionProps) {
                     <th className="py-2 pr-4 font-medium tabular-nums text-right">Views</th>
                     <th className="py-2 pr-4 font-medium tabular-nums text-right">Actors</th>
                     <th className="py-2 pr-4 font-medium tabular-nums text-right">IPs</th>
+                    <th className="py-2 pr-4 font-medium tabular-nums text-right">Fingerprints</th>
                     <th className="py-2 font-medium w-1/3">Share</th>
                   </tr>
                 </thead>
@@ -236,6 +239,9 @@ export function PagesSection(props: UsageSectionProps) {
                         </td>
                         <td className="py-2 pr-4 text-right tabular-nums">
                           {row.distinct_ips.toLocaleString()}
+                        </td>
+                        <td className="py-2 pr-4 text-right tabular-nums">
+                          {row.distinct_fps.toLocaleString()}
                         </td>
                         <td className="py-2">
                           <div className="h-2 bg-muted rounded">

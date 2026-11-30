@@ -12,7 +12,9 @@
 //     fallback when the batch endpoint fails or flags a tile as errored.
 //
 // Runs in a Web Worker (uses `OffscreenCanvas` + `createImageBitmap`), but is
-// equally usable on the main thread.
+// equally usable on the main thread. Because of the worker it uses plain
+// `fetch` rather than `apiFetch` (which depends on the main-thread store);
+// these anonymous proxy calls need no global headers anyway.
 
 import { buildWaterMask, DEFAULT_WATER_COLORS, DEFAULT_WATER_TOLERANCE, type WaterColor } from "./water-mask";
 import type { TileCoord, TileSource } from "./sailboat-routing";

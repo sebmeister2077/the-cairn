@@ -7,7 +7,8 @@
 // actually picks the "Most views" sort.
 
 import { useQuery } from "@tanstack/react-query";
-import { API_BASE, handleResponse } from "@/lib/helpers/api";
+import { handleResponse } from "@/lib/helpers/api";
+import { apiFetch } from "@/lib/helpers/http";
 import { writeIfConsented } from "@/lib/helpers/consent";
 import { DAY_MS, WEEK_MS } from "@/lib/constants/time";
 
@@ -39,7 +40,7 @@ function readStored(): StoredItemViews | undefined {
 }
 
 async function fetchItemViews(signal?: AbortSignal): Promise<ItemViews> {
-    const res = await fetch(`${API_BASE}/usage/item-views`, { signal });
+    const res = await apiFetch("/usage/item-views", { auth: false, signal });
     const data = (await (await handleResponse(res)).json()) as ItemViews;
     const stored: StoredItemViews = { fetchedAt: Date.now(), data };
     writeIfConsented(STORAGE_KEY, JSON.stringify(stored));

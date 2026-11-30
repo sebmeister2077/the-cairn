@@ -25,7 +25,7 @@
 
 import { useQuery, useQueryClient, type UseQueryResult } from "@tanstack/react-query";
 import type { WorldLineSegment, WorldPointMarker } from "@/components/tops-map-viewer/MapViewer";
-import { API_BASE } from "@/lib/helpers/api";
+import { apiFetch } from "@/lib/helpers/http";
 import { normaliseBaseUrl } from "@/lib/tops-map-view/wc-tiles";
 import { parseLandmarks, parseTranslocators } from "./useOverlayData";
 
@@ -62,10 +62,12 @@ async function fetchGeoJson<T>(
     // Direct mode talks straight to the WC host (works for the Cairn
     // backup mirror, which sends CORS headers). Proxy mode goes through
     // our backend for hosts that don't expose CORS (the official TOPS WC).
-    const target = direct
-        ? `${baseUrl}/data/geojson/${kind}.geojson`
-        : `${API_BASE}/webcartographer/geojson?base_url=${encodeURIComponent(baseUrl)}&kind=${kind}`;
-    const res = await fetch(target);
+    const res = direct
+        ? await fetch(`${baseUrl}/data/geojson/${kind}.geojson`)
+        : await apiFetch(
+            `/webcartographer/geojson?base_url=${encodeURIComponent(baseUrl)}&kind=${kind}`,
+            { auth: false },
+        );
     if (!res.ok) {
         // 404 is normal for hosts that haven't exported structures; treat as
         // empty rather than surfacing an error to the UI. The backend also

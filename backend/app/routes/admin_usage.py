@@ -26,6 +26,7 @@ from fastapi import APIRouter, Depends, HTTPException, Query
 
 from ..auth import require_admin, require_permission, resolve_key_id
 from ..core import database as db
+from ..core import identity_merge
 
 
 logger = logging.getLogger("uvicorn.error")
@@ -128,6 +129,50 @@ def _ensure_db() -> None:
         raise HTTPException(status_code=503, detail="Database not configured")
 
 
+def _identity_rollup(cur, start: datetime, end: datetime, gran: str):
+    """Distinct keys / IPs / fingerprints / merged identities per bucket and
+    for the whole window (see :mod:`app.core.identity_merge`). Activity is
+    the union of ``usage_events`` and ``fingerprint_sightings`` (the latter
+    also covers requests that produced no analytics event)."""
+    cur.execute(
+        """SELECT NULLIF(api_key_id, '') AS key, fp_hash AS fp, fp_hw_hash AS fp_hw,
+                  NULLIF(ip_hash, '') AS ip
+             FROM fingerprint_sightings
+            WHERE day >= (%s AT TIME ZONE 'UTC')::date
+              AND day <= (%s AT TIME ZONE 'UTC')::date
+           UNION
+           SELECT actor_api_key_id, fp_hash, fp_hw_hash, ip_hash
+             FROM usage_events
+            WHERE fp_hash IS NOT NULL
+              AND created_at >= %s AND created_at < %s""",
+        (start, end, start, end),
+    )
+    uf = identity_merge.build_links(
+        (r["key"], r["fp"], r["fp_hw"], r["ip"]) for r in cur.fetchall()
+    )
+    cur.execute(
+        """SELECT date_trunc(%s, created_at) AS bucket, actor_api_key_id AS key,
+                  fp_hash AS fp, ip_hash AS ip
+             FROM usage_events
+            WHERE created_at >= %s AND created_at < %s
+              AND (actor_api_key_id IS NOT NULL OR fp_hash IS NOT NULL OR ip_hash IS NOT NULL)
+         GROUP BY 1, 2, 3, 4
+           UNION
+           SELECT date_trunc(%s, day::timestamp AT TIME ZONE 'UTC'), NULLIF(api_key_id, ''),
+                  fp_hash, NULLIF(ip_hash, '')
+             FROM fingerprint_sightings
+            WHERE day >= (%s AT TIME ZONE 'UTC')::date
+              AND day <= (%s AT TIME ZONE 'UTC')::date""",
+        (gran, start, end, gran, start, end),
+    )
+    activity = [(r["bucket"], r["key"], r["fp"], r["ip"]) for r in cur.fetchall()]
+    per_bucket = identity_merge.count_identities(activity, uf)
+    totals = identity_merge.count_identities(
+        (("all", k, f, i) for _, k, f, i in activity), uf
+    ).get("all", {"keys": 0, "ips": 0, "fingerprints": 0, "merged": 0})
+    return per_bucket, totals, uf
+
+
 # ---------------------------------------------------------------------------
 # Schemas (returned as plain dicts; no Pydantic models — matches repo style)
 # ---------------------------------------------------------------------------
@@ -200,6 +245,7 @@ async def usage_summary(
                 (prev_start, prev_end),
             )
             prev_totals = dict(cur.fetchone() or {"total": 0})
+            _, identity_totals, _ = _identity_rollup(cur, start, end, "day")
 
     by_cat_curr = {r["category"]: r["n"] for r in current_rows}
     by_cat_prev = {r["category"]: r["n"] for r in prev_rows}
@@ -222,6 +268,11 @@ async def usage_summary(
             "events": int(cur_totals.get("total") or 0),
             "previous_events": int(prev_totals.get("total") or 0),
             "distinct_actors": int(cur_totals.get("actors") or 0),
+            # Identity counts (see /identities). ``estimated_users`` merges
+            # keys that share a browser fingerprint — an estimate.
+            "distinct_ips": int(identity_totals["ips"]),
+            "distinct_fingerprints": int(identity_totals["fingerprints"]),
+            "estimated_users": int(identity_totals["merged"]),
         },
         "per_category": per_category,
     }
@@ -940,7 +991,8 @@ async def usage_pages(
                 """SELECT metadata->>'path' AS path,
                           COUNT(*)::int AS views,
                           COUNT(DISTINCT actor_api_key_id)::int AS distinct_actors,
-                          COUNT(DISTINCT ip_hash)::int AS distinct_ips
+                          COUNT(DISTINCT ip_hash)::int AS distinct_ips,
+                          COUNT(DISTINCT fp_hash)::int AS distinct_fps
                        FROM usage_events
                       WHERE event_type = 'page.view'
                         AND created_at >= %s AND created_at < %s
@@ -956,6 +1008,7 @@ async def usage_pages(
                     "views": int(r["views"]),
                     "distinct_actors": int(r["distinct_actors"] or 0),
                     "distinct_ips": int(r["distinct_ips"] or 0),
+                    "distinct_fps": int(r["distinct_fps"] or 0),
                 }
                 for r in cur.fetchall()
             ]
@@ -1044,12 +1097,14 @@ async def usage_page_entities(
                           e.views AS views,
                           e.distinct_actors AS distinct_actors,
                           e.distinct_ips AS distinct_ips,
+                          e.distinct_fps AS distinct_fps,
                           l.label AS label
                      FROM (
                         SELECT metadata->>'ref' AS ref,
                                COUNT(*)::int AS views,
                                COUNT(DISTINCT actor_api_key_id)::int AS distinct_actors,
-                               COUNT(DISTINCT ip_hash)::int AS distinct_ips
+                               COUNT(DISTINCT ip_hash)::int AS distinct_ips,
+                               COUNT(DISTINCT fp_hash)::int AS distinct_fps
                           FROM usage_events
                          WHERE event_type = 'page.view'
                            AND created_at >= %s AND created_at < %s
@@ -1071,6 +1126,7 @@ async def usage_page_entities(
                     "views": int(r["views"]),
                     "distinct_actors": int(r["distinct_actors"] or 0),
                     "distinct_ips": int(r["distinct_ips"] or 0),
+                    "distinct_fps": int(r["distinct_fps"] or 0),
                 }
                 for r in cur.fetchall()
             ]
@@ -1201,7 +1257,7 @@ async def usage_promo(
         return event_type[len("promo.") :] if event_type.startswith("promo.") else event_type
 
     summary: Dict[str, Dict[str, int]] = {
-        a: {"count": 0, "distinct_actors": 0, "distinct_ips": 0} for a in _PROMO_ACTIONS
+        a: {"count": 0, "distinct_actors": 0, "distinct_ips": 0, "distinct_fps": 0} for a in _PROMO_ACTIONS
     }
     dismiss_split = {"after_details": 0, "outright": 0, "unknown": 0}
     by_promo_map: Dict[str, Dict[str, int]] = {}
@@ -1216,7 +1272,8 @@ async def usage_promo(
                 f"""SELECT event_type,
                            COUNT(*)::int AS count,
                            COUNT(DISTINCT actor_api_key_id)::int AS distinct_actors,
-                           COUNT(DISTINCT ip_hash)::int AS distinct_ips
+                           COUNT(DISTINCT ip_hash)::int AS distinct_ips,
+                           COUNT(DISTINCT fp_hash)::int AS distinct_fps
                         FROM usage_events
                        WHERE {where_sql}
                     GROUP BY event_type""",
@@ -1227,6 +1284,7 @@ async def usage_promo(
                     "count": int(r["count"]),
                     "distinct_actors": int(r["distinct_actors"] or 0),
                     "distinct_ips": int(r["distinct_ips"] or 0),
+                    "distinct_fps": int(r["distinct_fps"] or 0),
                 }
 
             # Dismiss after-details split.
@@ -1571,6 +1629,116 @@ async def usage_map_layers(
         "timeline": timeline,
         "snapshot_timeline": snapshot_timeline,
         "top_settings": top_settings,
+    }
+    _cache_put(cache_key, payload)
+    return payload
+
+
+# ---------------------------------------------------------------------------
+# /identities — "how many real users?" (keys vs IPs vs fingerprints vs merged)
+# ---------------------------------------------------------------------------
+
+
+@router.get("/identities")
+async def usage_identities(
+    _: str = Depends(require_admin),
+    frm: Optional[str] = Query(None, alias="from"),
+    to: Optional[str] = Query(None),
+    granularity: str = Query("day"),
+    limit: int = Query(20, ge=1, le=_TOP_N_CAP),
+) -> dict:
+    """Distinct API keys / IP hashes / browser fingerprints / merged
+    identities per bucket, plus the biggest multi-key clusters (people who
+    keep minting new keys) and fingerprints by number of keys.
+
+    Fingerprints only exist for requests made after the feature shipped and,
+    outside of key claims, only for users who accepted analytics consent —
+    see ``data_since`` and treat ``merged`` as an estimate.
+    """
+    _ensure_db()
+    start, end = _resolve_window(frm, to)
+    gran = _resolve_granularity(granularity)
+    cache_key = ("identities", _iso(start), _iso(end), gran, int(limit))
+    cached = _cache_get(cache_key)
+    if cached is not None:
+        return cached
+
+    with db.get_conn() as conn:
+        with conn.cursor(cursor_factory=psycopg2.extras.RealDictCursor) as cur:
+            per_bucket, totals, uf = _identity_rollup(cur, start, end, gran)
+            clusters = identity_merge.multi_key_clusters(uf, limit=int(limit))
+
+            cur.execute("SELECT MIN(first_seen_at) AS since FROM fingerprint_sightings")
+            data_since = (cur.fetchone() or {}).get("since")
+
+            cur.execute(
+                """SELECT fp_hash,
+                          COUNT(DISTINCT NULLIF(api_key_id, ''))::int AS keys,
+                          COUNT(DISTINCT NULLIF(ip_hash, ''))::int AS ips,
+                          SUM(hits)::int AS hits,
+                          MIN(first_seen_at) AS first_seen,
+                          MAX(last_seen_at) AS last_seen
+                     FROM fingerprint_sightings
+                    WHERE day >= (%s AT TIME ZONE 'UTC')::date
+                      AND day <= (%s AT TIME ZONE 'UTC')::date
+                 GROUP BY fp_hash
+                   HAVING COUNT(DISTINCT NULLIF(api_key_id, '')) > 1
+                 ORDER BY keys DESC, last_seen DESC
+                    LIMIT %s""",
+                (start, end, int(limit)),
+            )
+            top_fps = [
+                {
+                    "fp": r["fp_hash"][:12],
+                    "keys": int(r["keys"]),
+                    "ips": int(r["ips"]),
+                    "hits": int(r["hits"] or 0),
+                    "first_seen": _iso(r["first_seen"]),
+                    "last_seen": _iso(r["last_seen"]),
+                }
+                for r in cur.fetchall()
+            ]
+
+            key_ids = sorted({k for c in clusters for k in c["api_key_ids"]})
+            key_info: Dict[str, dict] = {}
+            if key_ids:
+                cur.execute(
+                    """SELECT ak.id::text AS id, ak.key, ak.name, ak.created_at,
+                              ak.last_used_at, ak.revoked, u.display_name
+                         FROM api_keys ak
+                         LEFT JOIN users u ON u.api_key_id = ak.id
+                        WHERE ak.id::text = ANY(%s)""",
+                    (key_ids,),
+                )
+                key_info = {r["id"]: r for r in cur.fetchall()}
+
+    def _key(kid: str) -> dict:
+        info = key_info.get(kid) or {}
+        return {
+            "api_key_id": kid,
+            "api_key": info.get("key"),
+            "name": info.get("name"),
+            "display_name": info.get("display_name"),
+            "created_at": _iso(info.get("created_at")),
+            "last_used_at": _iso(info.get("last_used_at")),
+            "revoked": bool(info.get("revoked")),
+        }
+
+    payload = {
+        "from": _iso(start),
+        "to": _iso(end),
+        "granularity": gran,
+        "data_since": _iso(data_since),
+        "totals": totals,
+        "timeline": [
+            {"bucket": _iso(b), **counts}
+            for b, counts in sorted(per_bucket.items(), key=lambda kv: kv[0])
+        ],
+        "clusters": [
+            {"keys": [_key(k) for k in c["api_key_ids"]], "fingerprints": len(c["fingerprints"])}
+            for c in clusters
+        ],
+        "top_fingerprints": top_fps,
     }
     _cache_put(cache_key, payload)
     return payload

@@ -6,20 +6,25 @@ import {
     setCanContribute as setCanContributeAction,
     clearAuthFlags as clearAuthFlagsAction,
     setAdminSession as setAdminSessionAction,
-    clearAdminSession as clearAdminSessionAction,
     markCurrentKeyRejected,
 } from "@/store/slices/auth";
 import type { TLContributionPayload, TLContributionResult, TLManualContributionPayload } from "@/models/contributeTLs";
+import {
+    API_BASE,
+    apiFetch,
+    authHeaders,
+    buildGlobalHeaders,
+    clearAdminSession,
+    getAdminSession,
+    getApiKey,
+} from "@/lib/helpers/http";
 
-const configuredApiBase = import.meta.env.VITE_API_BASE?.replace(/\/+$/, "");
-export const API_BASE = configuredApiBase || "/api";
+// Request plumbing (base URL, global headers, auth) lives in ./http.ts;
+// re-exported here so existing imports keep working.
+export { API_BASE, apiFetch, authHeaders, clearAdminSession, getAdminSession };
 
 // For large uploads, use the same API base. In dev this is usually "/api" via Vite proxy.
 const UPLOAD_API_BASE = API_BASE;
-
-function getApiKey(): string {
-    return store.getState().auth.apiKey;
-}
 
 /**
  * The auth state's `rejectedApiKey` field is the canonical "this key was
@@ -116,16 +121,7 @@ export function getStoredApiKey(): string {
 // token. The frontend stores it here and forwards it via X-Admin-Session on
 // every admin request. Tokens expire server-side (default 8 h) — the backend
 // then returns 401 ``passkey_session_expired`` and the UI re-prompts.
-
-export function getAdminSession(): string | null {
-    const { adminSessionToken, adminSessionExpiresAt } = store.getState().auth;
-    if (!adminSessionToken) return null;
-    if (adminSessionExpiresAt && Date.now() > adminSessionExpiresAt) {
-        clearAdminSession();
-        return null;
-    }
-    return adminSessionToken;
-}
+// ``getAdminSession`` / ``clearAdminSession`` live in ./http.ts.
 
 export function setAdminSession(token: string, ttlSeconds: number) {
     store.dispatch(
@@ -137,26 +133,8 @@ export function setAdminSession(token: string, ttlSeconds: number) {
     window.dispatchEvent(new Event("admin-session-changed"));
 }
 
-export function clearAdminSession() {
-    store.dispatch(clearAdminSessionAction());
-    window.dispatchEvent(new Event("admin-session-changed"));
-}
-
 export function getAdminSessionExpiresAt(): number | null {
     return store.getState().auth.adminSessionExpiresAt;
-}
-
-/**
- * Build the standard auth header bag: always X-API-Key, plus X-Admin-Session
- * when the admin has completed a passkey assertion. Pass ``extra`` to merge
- * in Content-Type or other one-off headers.
- */
-export function authHeaders(extra?: Record<string, string>): Record<string, string> {
-    const h: Record<string, string> = { "X-API-Key": getApiKey() };
-    const session = getAdminSession();
-    if (session) h["X-Admin-Session"] = session;
-    if (extra) Object.assign(h, extra);
-    return h;
 }
 
 export function getStoredIsAdmin(): boolean {
@@ -185,13 +163,18 @@ export type AuthStatus = {
     can_manage_promos: boolean;
 }
 
-export async function checkAuthStatus(): Promise<AuthStatus> {
+const NO_AUTH_STATUS: AuthStatus = { is_admin: false, can_contribute: false, can_manage_promos: false };
+
+/**
+ * Ask the backend which permissions the current key has. Returns ``null`` when
+ * the answer is unknown (network error, rate limit, 5xx) so callers can keep
+ * the flags they already have instead of demoting the user on a blip.
+ */
+export async function fetchAuthStatus(signal?: AbortSignal): Promise<AuthStatus | null> {
     try {
-        const res = await fetch(`${API_BASE}/me`, {
-            headers: authHeaders(),
-        });
+        const res = await apiFetch(`${API_BASE}/me`, { signal });
         if (!res.ok) {
-            return { is_admin: false, can_contribute: false, can_manage_promos: false };
+            return res.status === 401 || res.status === 403 ? NO_AUTH_STATUS : null;
         }
         const data = await res.json();
         return {
@@ -200,8 +183,12 @@ export async function checkAuthStatus(): Promise<AuthStatus> {
             can_manage_promos: !!data.can_manage_promos,
         };
     } catch {
-        return { is_admin: false, can_contribute: false, can_manage_promos: false };
+        return null;
     }
+}
+
+export async function checkAuthStatus(): Promise<AuthStatus> {
+    return (await fetchAuthStatus()) ?? NO_AUTH_STATUS;
 }
 
 export async function checkAdminStatus(): Promise<boolean> {
@@ -240,18 +227,16 @@ export async function handleResponse(res: Response) {
 }
 
 export async function extractWaypoints(formData: FormData) {
-    const res = await fetch(`${API_BASE}/extract`, {
+    const res = await apiFetch(`${API_BASE}/extract`, {
         method: "POST",
-        headers: authHeaders(),
         body: formData,
     });
     return (await handleResponse(res)).json();
 }
 
 export async function importWaypoints(formData: FormData) {
-    const res = await fetch(`${API_BASE}/import`, {
+    const res = await apiFetch(`${API_BASE}/import`, {
         method: "POST",
-        headers: authHeaders(),
         body: formData,
     });
     await handleResponse(res);
@@ -264,9 +249,8 @@ export async function importWaypoints(formData: FormData) {
 }
 
 export async function deleteWaypoints(formData: FormData) {
-    const res = await fetch(`${API_BASE}/delete`, {
+    const res = await apiFetch(`${API_BASE}/delete`, {
         method: "POST",
-        headers: authHeaders(),
         body: formData,
     });
     await handleResponse(res);
@@ -285,18 +269,16 @@ export async function deleteWaypoints(formData: FormData) {
 }
 
 export async function generateCommands(formData: FormData) {
-    const res = await fetch(`${API_BASE}/commands`, {
+    const res = await apiFetch(`${API_BASE}/commands`, {
         method: "POST",
-        headers: authHeaders(),
         body: formData,
     });
     return (await handleResponse(res)).json();
 }
 
 export async function getMapStats(formData: FormData) {
-    const res = await fetch(`${API_BASE}/map-stats`, {
+    const res = await apiFetch(`${API_BASE}/map-stats`, {
         method: "POST",
-        headers: authHeaders(),
         body: formData,
     });
     return (await handleResponse(res)).json();
@@ -313,9 +295,8 @@ export async function renderMap(
     if (fastPreview !== undefined) {
         formData.set("fast_preview", fastPreview ? "true" : "false");
     }
-    const res = await fetch(`${API_BASE}/map-render`, {
+    const res = await apiFetch(`${API_BASE}/map-render`, {
         method: "POST",
-        headers: authHeaders(),
         body: formData,
     });
     await handleResponse(res);
@@ -323,9 +304,7 @@ export async function renderMap(
 }
 
 export async function getTopsMapStats() {
-    const res = await fetch(`${API_BASE}/tops-map-stats`, {
-        headers: authHeaders(),
-    });
+    const res = await apiFetch(`${API_BASE}/tops-map-stats`);
     return (await handleResponse(res)).json();
 }
 
@@ -401,9 +380,9 @@ export interface ElkWalkableSubmitResult {
 export async function submitElkWalkable(
     payload: ElkWalkableSubmitPayload,
 ): Promise<ElkWalkableSubmitResult> {
-    const res = await fetch(`${API_BASE}/elk-walkable/submit`, {
+    const res = await apiFetch(`${API_BASE}/elk-walkable/submit`, {
         method: "POST",
-        headers: authHeaders({ "Content-Type": "application/json" }),
+        headers: { "Content-Type": "application/json" },
         body: JSON.stringify(payload),
     });
     return (await handleResponse(res)).json();
@@ -420,7 +399,7 @@ export interface BoatFriendlyTLsResponse {
 
 /** Public: the admin-curated list of boat-friendly TL ids. */
 export async function getBoatFriendlyTLs(): Promise<BoatFriendlyTLsResponse> {
-    const res = await fetch(`${API_BASE}/boat-tls`);
+    const res = await apiFetch(`${API_BASE}/boat-tls`, { auth: false });
     if (!res.ok) {
         throw new Error(`Failed to load boat-friendly TLs (${res.status})`);
     }
@@ -432,9 +411,9 @@ export async function toggleBoatFriendlyTL(
     tlId: string,
     enabled: boolean,
 ): Promise<BoatFriendlyTLsResponse> {
-    const res = await fetch(`${API_BASE}/admin/boat-tls/toggle`, {
+    const res = await apiFetch(`${API_BASE}/admin/boat-tls/toggle`, {
         method: "POST",
-        headers: authHeaders({ "Content-Type": "application/json" }),
+        headers: { "Content-Type": "application/json" },
         body: JSON.stringify({ tl_id: tlId, enabled }),
     });
     return (await handleResponse(res)).json();
@@ -464,11 +443,11 @@ export async function submitElkWalkableReport(
     edgeKey: string,
     payload: ElkWalkableReportPayload,
 ): Promise<ElkWalkableReportSubmitResult> {
-    const res = await fetch(
+    const res = await apiFetch(
         `${API_BASE}/elk-walkable/edges/${encodeURIComponent(edgeKey)}/report`,
         {
             method: "POST",
-            headers: authHeaders({ "Content-Type": "application/json" }),
+            headers: { "Content-Type": "application/json" },
             body: JSON.stringify(payload),
         },
     );
@@ -514,9 +493,8 @@ export async function adminListElkWalkableAudit(
     if (opts.limit != null) params.set("limit", String(opts.limit));
     if (opts.offset != null) params.set("offset", String(opts.offset));
     const qs = params.toString();
-    const res = await fetch(
+    const res = await apiFetch(
         `${API_BASE}/admin/elk-walkable/audit${qs ? `?${qs}` : ""}`,
-        { headers: authHeaders() },
     );
     return (await handleResponse(res)).json();
 }
@@ -529,9 +507,9 @@ export async function adminRevertElkWalkableAudit(
     audit_id: number;
     reverted_audit_id: number;
 }> {
-    const res = await fetch(
+    const res = await apiFetch(
         `${API_BASE}/admin/elk-walkable/audit/${encodeURIComponent(String(auditId))}/revert`,
-        { method: "POST", headers: authHeaders() },
+        { method: "POST" },
     );
     return (await handleResponse(res)).json();
 }
@@ -544,9 +522,9 @@ export async function adminBulkRevertElkWalkableAudit(
     audit_ids: number[];
     reverted_audit_ids: number[];
 }> {
-    const res = await fetch(`${API_BASE}/admin/elk-walkable/audit/bulk-revert`, {
+    const res = await apiFetch(`${API_BASE}/admin/elk-walkable/audit/bulk-revert`, {
         method: "POST",
-        headers: authHeaders({ "Content-Type": "application/json" }),
+        headers: { "Content-Type": "application/json" },
         body: JSON.stringify({ audit_ids: auditIds }),
     });
     return (await handleResponse(res)).json();
@@ -555,9 +533,8 @@ export async function adminBulkRevertElkWalkableAudit(
 export async function adminListElkWalkableSnapshots(
     limit = 200,
 ): Promise<{ snapshots: AdminElkWalkableSnapshot[] }> {
-    const res = await fetch(
+    const res = await apiFetch(
         `${API_BASE}/admin/elk-walkable/snapshots?limit=${limit}`,
-        { headers: authHeaders() },
     );
     return (await handleResponse(res)).json();
 }
@@ -570,9 +547,9 @@ export async function adminRestoreElkWalkableSnapshot(
     audit_id: number;
     restored_from: string;
 }> {
-    const res = await fetch(`${API_BASE}/admin/elk-walkable/restore`, {
+    const res = await apiFetch(`${API_BASE}/admin/elk-walkable/restore`, {
         method: "POST",
-        headers: authHeaders({ "Content-Type": "application/json" }),
+        headers: { "Content-Type": "application/json" },
         body: JSON.stringify({ snapshot_key: snapshotKey }),
     });
     return (await handleResponse(res)).json();
@@ -615,9 +592,8 @@ export async function adminListElkWalkableReports(
     if (opts.limit != null) params.set("limit", String(opts.limit));
     if (opts.offset != null) params.set("offset", String(opts.offset));
     const qs = params.toString();
-    const res = await fetch(
+    const res = await apiFetch(
         `${API_BASE}/admin/elk-walkable/reports${qs ? `?${qs}` : ""}`,
-        { headers: authHeaders() },
     );
     return (await handleResponse(res)).json();
 }
@@ -634,11 +610,11 @@ export async function adminResolveElkWalkableReport(
     audit_id: number | null;
     removed_attesters: number;
 }> {
-    const res = await fetch(
+    const res = await apiFetch(
         `${API_BASE}/admin/elk-walkable/reports/${encodeURIComponent(String(reportId))}/resolve`,
         {
             method: "POST",
-            headers: authHeaders({ "Content-Type": "application/json" }),
+            headers: { "Content-Type": "application/json" },
             body: JSON.stringify({ action, note: note ?? null }),
         },
     );
@@ -654,9 +630,9 @@ export async function adminResolveElkWalkableReport(
 export async function contributeTLs(
     payload: TLContributionPayload,
 ): Promise<TLContributionResult> {
-    const res = await fetch(`${API_BASE}/contribute-tls`, {
+    const res = await apiFetch(`${API_BASE}/contribute-tls`, {
         method: "POST",
-        headers: authHeaders({ "Content-Type": "application/json" }),
+        headers: { "Content-Type": "application/json" },
         body: JSON.stringify(payload),
     });
     return (await handleResponse(res)).json();
@@ -672,9 +648,9 @@ export async function contributeTLs(
 export async function contributeTLsManual(
     payload: TLManualContributionPayload,
 ): Promise<TLContributionResult> {
-    const res = await fetch(`${API_BASE}/contribute-tls/manual`, {
+    const res = await apiFetch(`${API_BASE}/contribute-tls/manual`, {
         method: "POST",
-        headers: authHeaders({ "Content-Type": "application/json" }),
+        headers: { "Content-Type": "application/json" },
         body: JSON.stringify(payload),
     });
     return (await handleResponse(res)).json();
@@ -695,9 +671,7 @@ export interface MyTranslocatorContribution {
 export async function getMyTranslocatorContributions(): Promise<{
     contributions: MyTranslocatorContribution[];
 }> {
-    const res = await fetch(`${API_BASE}/account/contribute-tls`, {
-        headers: authHeaders(),
-    });
+    const res = await apiFetch(`${API_BASE}/account/contribute-tls`);
     return (await handleResponse(res)).json();
 }
 
@@ -711,9 +685,8 @@ import type {
 } from "@/models/tlScreenshots";
 
 export async function requestTLScreenshotUploadUrls(): Promise<TLScreenshotUploadUrlResponse> {
-    const res = await fetch(`${API_BASE}/contribute-tls/screenshots/upload-url`, {
+    const res = await apiFetch(`${API_BASE}/contribute-tls/screenshots/upload-url`, {
         method: "POST",
-        headers: authHeaders(),
     });
     return (await handleResponse(res)).json();
 }
@@ -737,9 +710,9 @@ export async function completeTLScreenshotUpload(
     requestId: string,
     label: string | null,
 ): Promise<TLScreenshotRequest> {
-    const res = await fetch(`${API_BASE}/contribute-tls/screenshots/complete`, {
+    const res = await apiFetch(`${API_BASE}/contribute-tls/screenshots/complete`, {
         method: "POST",
-        headers: authHeaders({ "Content-Type": "application/json" }),
+        headers: { "Content-Type": "application/json" },
         body: JSON.stringify({ request_id: requestId, label }),
     });
     return (await handleResponse(res)).json();
@@ -749,18 +722,16 @@ export async function listMyTLScreenshotRequests(): Promise<{
     items: TLScreenshotRequest[];
     total: number;
 }> {
-    const res = await fetch(`${API_BASE}/contribute-tls/screenshots/mine`, {
-        headers: authHeaders(),
-    });
+    const res = await apiFetch(`${API_BASE}/contribute-tls/screenshots/mine`);
     return (await handleResponse(res)).json();
 }
 
 export async function withdrawTLScreenshotRequest(
     requestId: string,
 ): Promise<{ withdrawn: string }> {
-    const res = await fetch(
+    const res = await apiFetch(
         `${API_BASE}/contribute-tls/screenshots/${requestId}/withdraw`,
-        { method: "POST", headers: authHeaders() },
+        { method: "POST" },
     );
     return (await handleResponse(res)).json();
 }
@@ -775,9 +746,7 @@ export interface AdminPendingCounts {
 
 /** Aggregated counts of admin review queues. Used to badge nav items on entry. */
 export async function getAdminPendingCounts(): Promise<AdminPendingCounts> {
-    const res = await fetch(`${API_BASE}/admin/pending-counts`, {
-        headers: authHeaders(),
-    });
+    const res = await apiFetch(`${API_BASE}/admin/pending-counts`);
     return (await handleResponse(res)).json();
 }
 
@@ -797,16 +766,14 @@ export async function listAdminTLScreenshotRequests(params: {
     if (params.limit != null) qs.set("limit", String(params.limit));
     if (params.offset != null) qs.set("offset", String(params.offset));
     const url = `${API_BASE}/admin/translocators/screenshots${qs.toString() ? `?${qs}` : ""}`;
-    const res = await fetch(url, { headers: authHeaders() });
+    const res = await apiFetch(url);
     return (await handleResponse(res)).json();
 }
 
 export async function getAdminTLScreenshotRequest(
     id: string,
 ): Promise<TLScreenshotRequest> {
-    const res = await fetch(`${API_BASE}/admin/translocators/screenshots/${id}`, {
-        headers: authHeaders(),
-    });
+    const res = await apiFetch(`${API_BASE}/admin/translocators/screenshots/${id}`);
     return (await handleResponse(res)).json();
 }
 
@@ -818,9 +785,9 @@ export async function patchAdminTLScreenshotRequest(
         label?: string | null;
     },
 ): Promise<TLScreenshotRequest> {
-    const res = await fetch(`${API_BASE}/admin/translocators/screenshots/${id}`, {
+    const res = await apiFetch(`${API_BASE}/admin/translocators/screenshots/${id}`, {
         method: "PATCH",
-        headers: authHeaders({ "Content-Type": "application/json" }),
+        headers: { "Content-Type": "application/json" },
         body: JSON.stringify(body),
     });
     return (await handleResponse(res)).json();
@@ -833,11 +800,10 @@ export async function retryAdminTLScreenshotAnalysis(
     worker_spawned: boolean;
     request: TLScreenshotRequest;
 }> {
-    const res = await fetch(
+    const res = await apiFetch(
         `${API_BASE}/admin/translocators/screenshots/${id}/retry-analysis`,
         {
             method: "POST",
-            headers: authHeaders(),
         },
     );
     return (await handleResponse(res)).json();
@@ -852,11 +818,11 @@ export async function approveAdminTLScreenshotRequest(
     feature: unknown;
     request: TLScreenshotRequest | null;
 }> {
-    const res = await fetch(
+    const res = await apiFetch(
         `${API_BASE}/admin/translocators/screenshots/${id}/approve`,
         {
             method: "POST",
-            headers: authHeaders({ "Content-Type": "application/json" }),
+            headers: { "Content-Type": "application/json" },
             body: JSON.stringify({ label }),
         },
     );
@@ -867,11 +833,11 @@ export async function rejectAdminTLScreenshotRequest(
     id: string,
     reason: string,
 ): Promise<{ rejected: string; request: TLScreenshotRequest | null }> {
-    const res = await fetch(
+    const res = await apiFetch(
         `${API_BASE}/admin/translocators/screenshots/${id}/reject`,
         {
             method: "POST",
-            headers: authHeaders({ "Content-Type": "application/json" }),
+            headers: { "Content-Type": "application/json" },
             body: JSON.stringify({ reason }),
         },
     );
@@ -930,9 +896,7 @@ export async function adminListTranslocators(
     if (opts.limit != null) params.set("limit", String(opts.limit));
     if (opts.offset != null) params.set("offset", String(opts.offset));
     const qs = params.toString();
-    const res = await fetch(`${API_BASE}/admin/translocators${qs ? `?${qs}` : ""}`, {
-        headers: authHeaders(),
-    });
+    const res = await apiFetch(`${API_BASE}/admin/translocators${qs ? `?${qs}` : ""}`);
     return (await handleResponse(res)).json();
 }
 
@@ -958,9 +922,8 @@ export async function adminListTranslocatorAudit(
     if (opts.limit != null) params.set("limit", String(opts.limit));
     if (opts.offset != null) params.set("offset", String(opts.offset));
     const qs = params.toString();
-    const res = await fetch(
+    const res = await apiFetch(
         `${API_BASE}/admin/translocators/audit${qs ? `?${qs}` : ""}`,
-        { headers: authHeaders() },
     );
     return (await handleResponse(res)).json();
 }
@@ -968,9 +931,9 @@ export async function adminListTranslocatorAudit(
 export async function adminDeleteTranslocator(
     segmentId: string,
 ): Promise<{ deleted: string; feature: unknown }> {
-    const res = await fetch(
+    const res = await apiFetch(
         `${API_BASE}/admin/translocators/${encodeURIComponent(segmentId)}`,
-        { method: "DELETE", headers: authHeaders() },
+        { method: "DELETE" },
     );
     return (await handleResponse(res)).json();
 }
@@ -978,9 +941,9 @@ export async function adminDeleteTranslocator(
 export async function adminDeleteTranslocatorsByUser(
     actorApiKeyId: string,
 ): Promise<{ deleted: number; segment_ids: string[] }> {
-    const res = await fetch(
+    const res = await apiFetch(
         `${API_BASE}/admin/translocators/by-user/${encodeURIComponent(actorApiKeyId)}`,
-        { method: "DELETE", headers: authHeaders() },
+        { method: "DELETE" },
     );
     return (await handleResponse(res)).json();
 }
@@ -1033,9 +996,9 @@ export interface RenameLandmarkResponse {
 }
 
 export async function addLandmark(body: AddLandmarkBody): Promise<{ landmark: LandmarkFeature }> {
-    const res = await fetch(`${API_BASE}/landmarks`, {
+    const res = await apiFetch(`${API_BASE}/landmarks`, {
         method: "POST",
-        headers: { ...authHeaders(), "Content-Type": "application/json" },
+        headers: { "Content-Type": "application/json" },
         body: JSON.stringify(body),
     });
     return (await handleResponse(res)).json();
@@ -1045,9 +1008,9 @@ export async function renameLandmark(
     landmarkId: string,
     label: string,
 ): Promise<RenameLandmarkResponse> {
-    const res = await fetch(`${API_BASE}/landmarks/${encodeURIComponent(landmarkId)}`, {
+    const res = await apiFetch(`${API_BASE}/landmarks/${encodeURIComponent(landmarkId)}`, {
         method: "PATCH",
-        headers: { ...authHeaders(), "Content-Type": "application/json" },
+        headers: { "Content-Type": "application/json" },
         body: JSON.stringify({ label }),
     });
     return (await handleResponse(res)).json();
@@ -1056,9 +1019,8 @@ export async function renameLandmark(
 export async function listMyLandmarkEditRequests(
     limit = 50,
 ): Promise<{ edit_requests: LandmarkEditRequest[] }> {
-    const res = await fetch(
+    const res = await apiFetch(
         `${API_BASE}/landmarks/my-edit-requests?limit=${limit}`,
-        { headers: authHeaders() },
     );
     return (await handleResponse(res)).json();
 }
@@ -1066,9 +1028,8 @@ export async function listMyLandmarkEditRequests(
 export async function deleteLandmark(
     landmarkId: string,
 ): Promise<{ deleted: string; feature: LandmarkFeature }> {
-    const res = await fetch(`${API_BASE}/landmarks/${encodeURIComponent(landmarkId)}`, {
+    const res = await apiFetch(`${API_BASE}/landmarks/${encodeURIComponent(landmarkId)}`, {
         method: "DELETE",
-        headers: authHeaders(),
     });
     return (await handleResponse(res)).json();
 }
@@ -1099,9 +1060,8 @@ export interface GeojsonBackupEntry {
 export async function adminListLandmarkEditRequests(
     status: "pending" | "approved" | "rejected" | "superseded" | "all" = "pending",
 ): Promise<{ edit_requests: LandmarkEditRequest[] }> {
-    const res = await fetch(
+    const res = await apiFetch(
         `${API_BASE}/admin/landmarks/edit-requests?status=${status}`,
-        { headers: authHeaders() },
     );
     return (await handleResponse(res)).json();
 }
@@ -1110,11 +1070,11 @@ export async function adminApproveLandmarkEditRequest(
     requestId: string,
     note?: string,
 ): Promise<{ edit_request: LandmarkEditRequest; landmark: LandmarkFeature }> {
-    const res = await fetch(
+    const res = await apiFetch(
         `${API_BASE}/admin/landmarks/edit-requests/${encodeURIComponent(requestId)}/approve`,
         {
             method: "POST",
-            headers: { ...authHeaders(), "Content-Type": "application/json" },
+            headers: { "Content-Type": "application/json" },
             body: JSON.stringify({ note: note ?? null }),
         },
     );
@@ -1125,11 +1085,11 @@ export async function adminRejectLandmarkEditRequest(
     requestId: string,
     note?: string,
 ): Promise<{ edit_request: LandmarkEditRequest }> {
-    const res = await fetch(
+    const res = await apiFetch(
         `${API_BASE}/admin/landmarks/edit-requests/${encodeURIComponent(requestId)}/reject`,
         {
             method: "POST",
-            headers: { ...authHeaders(), "Content-Type": "application/json" },
+            headers: { "Content-Type": "application/json" },
             body: JSON.stringify({ note: note ?? null }),
         },
     );
@@ -1145,9 +1105,8 @@ export async function adminListLandmarkAudit(
     if (opts.limit != null) params.set("limit", String(opts.limit));
     if (opts.offset != null) params.set("offset", String(opts.offset));
     const qs = params.toString();
-    const res = await fetch(
+    const res = await apiFetch(
         `${API_BASE}/admin/landmarks/audit${qs ? `?${qs}` : ""}`,
-        { headers: authHeaders() },
     );
     return (await handleResponse(res)).json();
 }
@@ -1155,26 +1114,24 @@ export async function adminListLandmarkAudit(
 export async function adminDeleteLandmark(
     landmarkId: string,
 ): Promise<{ deleted: string; feature: LandmarkFeature }> {
-    const res = await fetch(
+    const res = await apiFetch(
         `${API_BASE}/admin/landmarks/${encodeURIComponent(landmarkId)}`,
-        { method: "DELETE", headers: authHeaders() },
+        { method: "DELETE" },
     );
     return (await handleResponse(res)).json();
 }
 
 export async function adminListGeojsonBackups(): Promise<{ backups: GeojsonBackupEntry[] }> {
-    const res = await fetch(`${API_BASE}/admin/landmarks/backups`, {
-        headers: authHeaders(),
-    });
+    const res = await apiFetch(`${API_BASE}/admin/landmarks/backups`);
     return (await handleResponse(res)).json();
 }
 
 export async function adminCreateGeojsonBackup(
     asset: "landmarks" | "translocators" | "traders",
 ): Promise<{ key: string }> {
-    const res = await fetch(`${API_BASE}/admin/landmarks/backups/create`, {
+    const res = await apiFetch(`${API_BASE}/admin/landmarks/backups/create`, {
         method: "POST",
-        headers: { ...authHeaders(), "Content-Type": "application/json" },
+        headers: { "Content-Type": "application/json" },
         body: JSON.stringify({ asset }),
     });
     return (await handleResponse(res)).json();
@@ -1184,9 +1141,9 @@ export async function adminRestoreGeojsonBackup(
     asset: "landmarks" | "translocators" | "traders",
     key: string,
 ): Promise<{ restored: string; from_key: string; live_key: string }> {
-    const res = await fetch(`${API_BASE}/admin/landmarks/backups/restore`, {
+    const res = await apiFetch(`${API_BASE}/admin/landmarks/backups/restore`, {
         method: "POST",
-        headers: { ...authHeaders(), "Content-Type": "application/json" },
+        headers: { "Content-Type": "application/json" },
         body: JSON.stringify({ asset, key, confirm: true }),
     });
     return (await handleResponse(res)).json();
@@ -1235,9 +1192,8 @@ export async function adminListMapFeaturesTradersAudit(
     if (opts.limit != null) params.set("limit", String(opts.limit));
     if (opts.offset != null) params.set("offset", String(opts.offset));
     const qs = params.toString();
-    const res = await fetch(
+    const res = await apiFetch(
         `${API_BASE}/admin/map-features-traders/audit${qs ? `?${qs}` : ""}`,
-        { headers: authHeaders() },
     );
     return (await handleResponse(res)).json();
 }
@@ -1245,16 +1201,13 @@ export async function adminListMapFeaturesTradersAudit(
 export async function adminListMapFeaturesTradersBackups(): Promise<{
     backups: MapFeaturesTradersBackupEntry[];
 }> {
-    const res = await fetch(`${API_BASE}/admin/map-features-traders/backups`, {
-        headers: authHeaders(),
-    });
+    const res = await apiFetch(`${API_BASE}/admin/map-features-traders/backups`);
     return (await handleResponse(res)).json();
 }
 
 export async function adminCreateMapFeaturesTradersBackup(): Promise<{ key: string }> {
-    const res = await fetch(`${API_BASE}/admin/map-features-traders/backups/create`, {
+    const res = await apiFetch(`${API_BASE}/admin/map-features-traders/backups/create`, {
         method: "POST",
-        headers: authHeaders(),
     });
     return (await handleResponse(res)).json();
 }
@@ -1262,9 +1215,9 @@ export async function adminCreateMapFeaturesTradersBackup(): Promise<{ key: stri
 export async function adminRestoreMapFeaturesTradersBackup(
     key: string,
 ): Promise<{ restored: string; from_key: string; live_key: string }> {
-    const res = await fetch(`${API_BASE}/admin/map-features-traders/backups/restore`, {
+    const res = await apiFetch(`${API_BASE}/admin/map-features-traders/backups/restore`, {
         method: "POST",
-        headers: { ...authHeaders(), "Content-Type": "application/json" },
+        headers: { "Content-Type": "application/json" },
         body: JSON.stringify({ key, confirm: true }),
     });
     return (await handleResponse(res)).json();
@@ -1303,9 +1256,7 @@ export async function adminListAuctionAudit(
     if (opts.limit != null) params.set("limit", String(opts.limit));
     if (opts.offset != null) params.set("offset", String(opts.offset));
     const qs = params.toString();
-    const res = await fetch(`${API_BASE}/admin/auction-audit${qs ? `?${qs}` : ""}`, {
-        headers: authHeaders(),
-    });
+    const res = await apiFetch(`${API_BASE}/admin/auction-audit${qs ? `?${qs}` : ""}`);
     return (await handleResponse(res)).json();
 }
 
@@ -1316,16 +1267,13 @@ export async function adminListAuctionAudit(
 export async function adminListMapFeaturesRapidsBackups(): Promise<{
     backups: MapFeaturesTradersBackupEntry[];
 }> {
-    const res = await fetch(`${API_BASE}/admin/map-features-rapids/backups`, {
-        headers: authHeaders(),
-    });
+    const res = await apiFetch(`${API_BASE}/admin/map-features-rapids/backups`);
     return (await handleResponse(res)).json();
 }
 
 export async function adminCreateMapFeaturesRapidsBackup(): Promise<{ key: string }> {
-    const res = await fetch(`${API_BASE}/admin/map-features-rapids/backups/create`, {
+    const res = await apiFetch(`${API_BASE}/admin/map-features-rapids/backups/create`, {
         method: "POST",
-        headers: authHeaders(),
     });
     return (await handleResponse(res)).json();
 }
@@ -1333,9 +1281,9 @@ export async function adminCreateMapFeaturesRapidsBackup(): Promise<{ key: strin
 export async function adminRestoreMapFeaturesRapidsBackup(
     key: string,
 ): Promise<{ restored: string; from_key: string; live_key: string }> {
-    const res = await fetch(`${API_BASE}/admin/map-features-rapids/backups/restore`, {
+    const res = await apiFetch(`${API_BASE}/admin/map-features-rapids/backups/restore`, {
         method: "POST",
-        headers: { ...authHeaders(), "Content-Type": "application/json" },
+        headers: { "Content-Type": "application/json" },
         body: JSON.stringify({ key, confirm: true }),
     });
     return (await handleResponse(res)).json();
@@ -1348,16 +1296,13 @@ export async function adminRestoreMapFeaturesRapidsBackup(
 export async function adminListTopsTranslocatorsBackups(): Promise<{
     backups: MapFeaturesTradersBackupEntry[];
 }> {
-    const res = await fetch(`${API_BASE}/admin/tops-translocators/backups`, {
-        headers: authHeaders(),
-    });
+    const res = await apiFetch(`${API_BASE}/admin/tops-translocators/backups`);
     return (await handleResponse(res)).json();
 }
 
 export async function adminCreateTopsTranslocatorsBackup(): Promise<{ key: string }> {
-    const res = await fetch(`${API_BASE}/admin/tops-translocators/backups/create`, {
+    const res = await apiFetch(`${API_BASE}/admin/tops-translocators/backups/create`, {
         method: "POST",
-        headers: authHeaders(),
     });
     return (await handleResponse(res)).json();
 }
@@ -1371,9 +1316,8 @@ export async function adminCreateElkWalkableSnapshot(): Promise<{
     snapshot_key: string;
     audit_id: number;
 }> {
-    const res = await fetch(`${API_BASE}/admin/elk-walkable/snapshots/create`, {
+    const res = await apiFetch(`${API_BASE}/admin/elk-walkable/snapshots/create`, {
         method: "POST",
-        headers: authHeaders(),
     });
     return (await handleResponse(res)).json();
 }
@@ -1393,18 +1337,16 @@ export interface BackupSchedule {
 }
 
 export async function adminGetBackupSchedule(): Promise<BackupSchedule> {
-    const res = await fetch(`${API_BASE}/admin/backup-schedule`, {
-        headers: authHeaders(),
-    });
+    const res = await apiFetch(`${API_BASE}/admin/backup-schedule`);
     return (await handleResponse(res)).json();
 }
 
 export async function adminPatchBackupSchedule(
     patch: Partial<BackupSchedule>,
 ): Promise<BackupSchedule> {
-    const res = await fetch(`${API_BASE}/admin/backup-schedule`, {
+    const res = await apiFetch(`${API_BASE}/admin/backup-schedule`, {
         method: "PATCH",
-        headers: { ...authHeaders(), "Content-Type": "application/json" },
+        headers: { "Content-Type": "application/json" },
         body: JSON.stringify(patch),
     });
     return (await handleResponse(res)).json();
@@ -1428,9 +1370,7 @@ export async function renderTopsMap(maxDimension?: number): Promise<Blob> {
     const params = new URLSearchParams();
     if (maxDimension) params.set("max_dimension", String(maxDimension));
     const qs = params.toString();
-    const res = await fetch(`${API_BASE}/tops-map-render${qs ? `?${qs}` : ""}`, {
-        headers: authHeaders(),
-    });
+    const res = await apiFetch(`${API_BASE}/tops-map-render${qs ? `?${qs}` : ""}`);
     await handleResponse(res);
     return res.blob();
 }
@@ -1445,9 +1385,7 @@ export interface TopsMapResolutionMeta {
 }
 
 export async function getTopsMapLevel(level: number): Promise<TopsMapLevelChunks> {
-    const res = await fetch(`${API_BASE}/tops-map-level/${level}`, {
-        headers: authHeaders(),
-    });
+    const res = await apiFetch(`${API_BASE}/tops-map-level/${level}`);
     return (await handleResponse(res)).json();
 }
 
@@ -1515,9 +1453,7 @@ export interface MapGenerationStatus {
 }
 
 export async function getMapGenerationStatus(): Promise<MapGenerationStatus> {
-    const res = await fetch(`${API_BASE}/admin/tops-map/generation-status`, {
-        headers: authHeaders(),
-    });
+    const res = await apiFetch(`${API_BASE}/admin/tops-map/generation-status`);
     return (await handleResponse(res)).json();
 }
 
@@ -1525,9 +1461,9 @@ export async function requestMapGeneration(
     levels?: number[],
     affectedBounds?: { min_x: number; max_x: number; min_z: number; max_z: number },
 ): Promise<MapGenerationStatus> {
-    const res = await fetch(`${API_BASE}/admin/tops-map/generate`, {
+    const res = await apiFetch(`${API_BASE}/admin/tops-map/generate`, {
         method: "POST",
-        headers: authHeaders({ "Content-Type": "application/json" }),
+        headers: { "Content-Type": "application/json" },
         body: JSON.stringify({
             levels: levels ?? null,
             affected_bounds: affectedBounds ?? null,
@@ -1537,9 +1473,8 @@ export async function requestMapGeneration(
 }
 
 export async function deleteMapLevel(level: number): Promise<void> {
-    const res = await fetch(`${API_BASE}/admin/tops-map/level/${level}`, {
+    const res = await apiFetch(`${API_BASE}/admin/tops-map/level/${level}`, {
         method: "DELETE",
-        headers: authHeaders(),
     });
     if (res.status === 204) return;
     await handleResponse(res);
@@ -1550,9 +1485,9 @@ export async function markMapLevelStatus(
     status: "complete" | "failed",
     error?: string,
 ): Promise<MapGenerationStatus> {
-    const res = await fetch(`${API_BASE}/admin/tops-map/level/${level}/mark`, {
+    const res = await apiFetch(`${API_BASE}/admin/tops-map/level/${level}/mark`, {
         method: "POST",
-        headers: authHeaders({ "Content-Type": "application/json" }),
+        headers: { "Content-Type": "application/json" },
         body: JSON.stringify({ status, error: error ?? null }),
     });
     return (await handleResponse(res)).json();
@@ -1561,9 +1496,8 @@ export async function markMapLevelStatus(
 /** Cooperative stop: signal the generation worker to abort after its
  *  current chunk and discard any queued requests. */
 export async function stopMapGeneration(): Promise<MapGenerationStatus> {
-    const res = await fetch(`${API_BASE}/admin/tops-map/stop`, {
+    const res = await apiFetch(`${API_BASE}/admin/tops-map/stop`, {
         method: "POST",
-        headers: authHeaders(),
     });
     return (await handleResponse(res)).json();
 }
@@ -1572,27 +1506,24 @@ export async function stopMapGeneration(): Promise<MapGenerationStatus> {
  *  the previous live bundle for one-step rollback. Refused while a
  *  generation job is running. */
 export async function activateMapLevel(level: number): Promise<MapGenerationStatus> {
-    const res = await fetch(`${API_BASE}/admin/tops-map/level/${level}/activate`, {
+    const res = await apiFetch(`${API_BASE}/admin/tops-map/level/${level}/activate`, {
         method: "POST",
-        headers: authHeaders(),
     });
     return (await handleResponse(res)).json();
 }
 
 /** Activate every level that currently has a staged ``pending_version``. */
 export async function activateAllPendingMapLevels(): Promise<MapGenerationStatus> {
-    const res = await fetch(`${API_BASE}/admin/tops-map/activate-all`, {
+    const res = await apiFetch(`${API_BASE}/admin/tops-map/activate-all`, {
         method: "POST",
-        headers: authHeaders(),
     });
     return (await handleResponse(res)).json();
 }
 
 /** Restore a level's ``previous_version`` (one-step undo of an activate). */
 export async function rollbackMapLevel(level: number): Promise<MapGenerationStatus> {
-    const res = await fetch(`${API_BASE}/admin/tops-map/level/${level}/rollback`, {
+    const res = await apiFetch(`${API_BASE}/admin/tops-map/level/${level}/rollback`, {
         method: "POST",
-        headers: authHeaders(),
     });
     return (await handleResponse(res)).json();
 }
@@ -1614,16 +1545,15 @@ export interface RefreshedLevelMetadata {
 export async function refreshMapMetadata(
     levels?: number[],
 ): Promise<{ refreshed: RefreshedLevelMetadata[] }> {
-    const res = await fetch(`${API_BASE}/admin/tops-map/refresh-metadata`, {
+    const res = await apiFetch(`${API_BASE}/admin/tops-map/refresh-metadata`, {
         method: "POST",
-        headers: authHeaders({ "Content-Type": "application/json" }),
+        headers: { "Content-Type": "application/json" },
         body: JSON.stringify({ levels: levels ?? null }),
     });
     return (await handleResponse(res)).json();
 }
 export async function getContributeInfo(signal?: AbortSignal) {
-    const res = await fetch(`${API_BASE}/contribute/info`, {
-        headers: authHeaders(),
+    const res = await apiFetch(`${API_BASE}/contribute/info`, {
         signal,
     });
     return (await handleResponse(res)).json();
@@ -1787,9 +1717,9 @@ export async function contributeMap(
     let session: ContributeUploadSession | null = null;
     while (attempt < SINGLE_PUT_MAX_ATTEMPTS) {
         try {
-            const initRes = await fetch(`${UPLOAD_API_BASE}/contribute/upload-url`, {
+            const initRes = await apiFetch(`${UPLOAD_API_BASE}/contribute/upload-url`, {
                 method: "POST",
-                headers: authHeaders({ "Content-Type": "application/json" }),
+                headers: { "Content-Type": "application/json" },
                 body: JSON.stringify({
                     contributor,
                     file_name: file.name,
@@ -1828,9 +1758,9 @@ export async function contributeMap(
         completeBody.update_region_max_z = region.max_z;
     }
 
-    const completeRes = await fetch(`${UPLOAD_API_BASE}/contribute/complete`, {
+    const completeRes = await apiFetch(`${UPLOAD_API_BASE}/contribute/complete`, {
         method: "POST",
-        headers: authHeaders({ "Content-Type": "application/json" }),
+        headers: { "Content-Type": "application/json" },
         body: JSON.stringify(completeBody),
     });
 
@@ -1928,11 +1858,11 @@ async function uploadOnePartWithRetry(
     let lastErr: unknown;
     while (attempt < maxAttempts) {
         try {
-            const signRes = await fetch(
+            const signRes = await apiFetch(
                 `${UPLOAD_API_BASE}/contribute/multipart/sign-part`,
                 {
                     method: "POST",
-                    headers: authHeaders({ "Content-Type": "application/json" }),
+                    headers: { "Content-Type": "application/json" },
                     body: JSON.stringify({
                         contribution_id: contributionId,
                         part_number: partNumber,
@@ -1969,9 +1899,9 @@ async function contributeMapMultipart(
     onProgress?: (percent: number) => void,
     region?: ContributionRegion | null,
 ): Promise<Record<string, unknown>> {
-    const initRes = await fetch(`${UPLOAD_API_BASE}/contribute/multipart/init`, {
+    const initRes = await apiFetch(`${UPLOAD_API_BASE}/contribute/multipart/init`, {
         method: "POST",
-        headers: authHeaders({ "Content-Type": "application/json" }),
+        headers: { "Content-Type": "application/json" },
         body: JSON.stringify({
             contributor,
             file_name: file.name,
@@ -2024,9 +1954,9 @@ async function contributeMapMultipart(
         // Best-effort cleanup. Server is also swept by
         // ``abort_stale_multipart_uploads`` periodically.
         try {
-            await fetch(`${UPLOAD_API_BASE}/contribute/multipart/abort`, {
+            await apiFetch(`${UPLOAD_API_BASE}/contribute/multipart/abort`, {
                 method: "POST",
-                headers: authHeaders({ "Content-Type": "application/json" }),
+                headers: { "Content-Type": "application/json" },
                 body: JSON.stringify({ contribution_id: session.contribution_id }),
             });
         } catch {
@@ -2049,11 +1979,11 @@ async function contributeMapMultipart(
         completeBody.update_region_max_z = region.max_z;
     }
 
-    const completeRes = await fetch(
+    const completeRes = await apiFetch(
         `${UPLOAD_API_BASE}/contribute/multipart/complete`,
         {
             method: "POST",
-            headers: authHeaders({ "Content-Type": "application/json" }),
+            headers: { "Content-Type": "application/json" },
             body: JSON.stringify(completeBody),
         },
     );
@@ -2063,33 +1993,28 @@ async function contributeMapMultipart(
 }
 
 export async function getContributePreview(contributionId: string): Promise<Blob> {
-    const res = await fetch(`${API_BASE}/contribute/preview/${contributionId}`, {
-        headers: authHeaders(),
-    });
+    const res = await apiFetch(`${API_BASE}/contribute/preview/${contributionId}`);
     await handleResponse(res);
     return res.blob();
 }
 
 export async function approveContribution(contributionId: string) {
-    const res = await fetch(`${API_BASE}/contribute/${contributionId}/approve`, {
+    const res = await apiFetch(`${API_BASE}/contribute/${contributionId}/approve`, {
         method: "POST",
-        headers: authHeaders(),
     });
     return (await handleResponse(res)).json();
 }
 
 export async function rejectContribution(contributionId: string) {
-    const res = await fetch(`${API_BASE}/contribute/${contributionId}/reject`, {
+    const res = await apiFetch(`${API_BASE}/contribute/${contributionId}/reject`, {
         method: "POST",
-        headers: authHeaders(),
     });
     return (await handleResponse(res)).json();
 }
 
 export async function withdrawContribution(contributionId: string) {
-    const res = await fetch(`${API_BASE}/contribute/${contributionId}/withdraw`, {
+    const res = await apiFetch(`${API_BASE}/contribute/${contributionId}/withdraw`, {
         method: "POST",
-        headers: authHeaders(),
     });
     return (await handleResponse(res)).json();
 }
@@ -2100,11 +2025,10 @@ export async function withdrawContribution(contributionId: string) {
 // not approved, no undo data captured), 410 if the undo blob has been
 // pruned, or 404 if the per_contribution_revert flag is off.
 export async function revertContribution(contributionId: string) {
-    const res = await fetch(
+    const res = await apiFetch(
         `${API_BASE}/admin/contributions/${contributionId}/revert`,
         {
             method: "POST",
-            headers: authHeaders(),
         },
     );
     return (await handleResponse(res)).json();
@@ -2112,11 +2036,10 @@ export async function revertContribution(contributionId: string) {
 
 // Phase 1 � admin re-enqueue of match-score computation when a row is stuck.
 export async function recomputeMatchScore(contributionId: string) {
-    const res = await fetch(
+    const res = await apiFetch(
         `${API_BASE}/contribute/${contributionId}/recompute-match-score`,
         {
             method: "POST",
-            headers: authHeaders(),
         },
     );
     return (await handleResponse(res)).json();
@@ -2136,9 +2059,9 @@ export async function previewRegionContribution(
     contributionId: string,
     region: ContributionRegion,
 ): Promise<RegionPreviewResult> {
-    const res = await fetch(`${API_BASE}/contribute/region-preview`, {
+    const res = await apiFetch(`${API_BASE}/contribute/region-preview`, {
         method: "POST",
-        headers: authHeaders({ "Content-Type": "application/json" }),
+        headers: { "Content-Type": "application/json" },
         body: JSON.stringify({
             contribution_id: contributionId,
             update_region_min_x: region.min_x,
@@ -2162,9 +2085,8 @@ export async function getRegionPreviewImage(
 ): Promise<Blob> {
     const pad =
         paddingChunks > 0 ? `&padding_chunks=${Math.floor(paddingChunks)}` : "";
-    const res = await fetch(
+    const res = await apiFetch(
         `${API_BASE}/contribute/preview-region/${contributionId}?side=${side}${pad}`,
-        { headers: authHeaders() },
     );
     await handleResponse(res);
     return res.blob();
@@ -2185,9 +2107,9 @@ export async function adminEditContributionRegion(
     contributionId: string,
     region: ContributionRegion,
 ): Promise<AdminRegionEditResult> {
-    const res = await fetch(`${API_BASE}/contribute/${contributionId}/region`, {
+    const res = await apiFetch(`${API_BASE}/contribute/${contributionId}/region`, {
         method: "PATCH",
-        headers: authHeaders({ "Content-Type": "application/json" }),
+        headers: { "Content-Type": "application/json" },
         body: JSON.stringify({
             update_region_min_x: region.min_x,
             update_region_max_x: region.max_x,
@@ -2256,9 +2178,7 @@ export async function listApiKeys(params: {
     if (params.bound_identity && params.bound_identity !== "any") {
         search.set("bound_identity", params.bound_identity);
     }
-    const res = await fetch(`${API_BASE}/admin/keys?${search.toString()}`, {
-        headers: authHeaders(),
-    });
+    const res = await apiFetch(`${API_BASE}/admin/keys?${search.toString()}`);
     return (await handleResponse(res)).json();
 }
 
@@ -2267,18 +2187,17 @@ export async function createApiKey(data: {
     permissions: "read" | "contribute";
     consume_once: boolean;
 }): Promise<ApiKeyRecord> {
-    const res = await fetch(`${API_BASE}/admin/keys`, {
+    const res = await apiFetch(`${API_BASE}/admin/keys`, {
         method: "POST",
-        headers: authHeaders({ "Content-Type": "application/json" }),
+        headers: { "Content-Type": "application/json" },
         body: JSON.stringify(data),
     });
     return (await handleResponse(res)).json();
 }
 
 export async function revokeApiKey(key: string): Promise<void> {
-    const res = await fetch(`${API_BASE}/admin/keys/${encodeURIComponent(key)}`, {
+    const res = await apiFetch(`${API_BASE}/admin/keys/${encodeURIComponent(key)}`, {
         method: "DELETE",
-        headers: authHeaders(),
     });
     if (res.status === 204) return;
     await handleResponse(res);
@@ -2290,9 +2209,9 @@ export async function revokeApiKey(key: string): Promise<void> {
  * regardless of strict-mode state. Returns the updated key record.
  */
 export async function setApiKeyAdmin(key: string, isAdmin: boolean): Promise<ApiKeyRecord> {
-    const res = await fetch(`${API_BASE}/admin/keys/${encodeURIComponent(key)}/admin`, {
+    const res = await apiFetch(`${API_BASE}/admin/keys/${encodeURIComponent(key)}/admin`, {
         method: "PATCH",
-        headers: authHeaders({ "Content-Type": "application/json" }),
+        headers: { "Content-Type": "application/json" },
         body: JSON.stringify({ is_admin: isAdmin }),
     });
     return (await handleResponse(res)).json();
@@ -2357,9 +2276,7 @@ export async function adminListLicenses(
     if (params.max_machines != null) search.set("max_machines", String(params.max_machines));
     search.set("offset", String(params.offset ?? 0));
     search.set("limit", String(params.limit ?? 50));
-    const res = await fetch(`${API_BASE}/admin/licenses?${search.toString()}`, {
-        headers: authHeaders(),
-    });
+    const res = await apiFetch(`${API_BASE}/admin/licenses?${search.toString()}`);
     return (await handleResponse(res)).json();
 }
 
@@ -2374,9 +2291,9 @@ export async function adminCreateLicense(data: {
     max_activations: number;
     expires_at: string | null;
 }> {
-    const res = await fetch(`${API_BASE}/admin/licenses`, {
+    const res = await apiFetch(`${API_BASE}/admin/licenses`, {
         method: "POST",
-        headers: authHeaders({ "Content-Type": "application/json" }),
+        headers: { "Content-Type": "application/json" },
         body: JSON.stringify(data),
     });
     return (await handleResponse(res)).json();
@@ -2385,9 +2302,8 @@ export async function adminCreateLicense(data: {
 export async function adminListLicenseActivations(
     licenseCode: string,
 ): Promise<{ items: LicenseActivation[] }> {
-    const res = await fetch(
+    const res = await apiFetch(
         `${API_BASE}/admin/licenses/${encodeURIComponent(licenseCode)}/activations`,
-        { headers: authHeaders() },
     );
     return (await handleResponse(res)).json();
 }
@@ -2399,17 +2315,16 @@ export async function adminListLicenseAttempts(
     const search = new URLSearchParams();
     search.set("offset", String(params.offset ?? 0));
     search.set("limit", String(params.limit ?? 50));
-    const res = await fetch(
+    const res = await apiFetch(
         `${API_BASE}/admin/licenses/${encodeURIComponent(licenseCode)}/attempts?${search.toString()}`,
-        { headers: authHeaders() },
     );
     return (await handleResponse(res)).json();
 }
 
 export async function adminRevokeLicense(licenseCode: string): Promise<void> {
-    const res = await fetch(
+    const res = await apiFetch(
         `${API_BASE}/admin/licenses/${encodeURIComponent(licenseCode)}/revoke`,
-        { method: "POST", headers: authHeaders() },
+        { method: "POST" },
     );
     await handleResponse(res);
 }
@@ -2418,9 +2333,9 @@ export async function adminRevokeLicenseActivation(
     licenseCode: string,
     fingerprint: string,
 ): Promise<void> {
-    const res = await fetch(
+    const res = await apiFetch(
         `${API_BASE}/admin/licenses/${encodeURIComponent(licenseCode)}/activations/${encodeURIComponent(fingerprint)}/revoke`,
-        { method: "POST", headers: authHeaders() },
+        { method: "POST" },
     );
     await handleResponse(res);
 }
@@ -2429,9 +2344,9 @@ export async function adminDismissActivationFlag(
     licenseCode: string,
     fingerprint: string,
 ): Promise<void> {
-    const res = await fetch(
+    const res = await apiFetch(
         `${API_BASE}/admin/licenses/${encodeURIComponent(licenseCode)}/activations/${encodeURIComponent(fingerprint)}/dismiss-flag`,
-        { method: "POST", headers: authHeaders() },
+        { method: "POST" },
     );
     await handleResponse(res);
 }
@@ -2445,11 +2360,11 @@ export async function adminSetLicenseParameters(
     parameter_overrides: Record<string, unknown> | null;
     overrides_updated_at: string | null;
 }> {
-    const res = await fetch(
+    const res = await apiFetch(
         `${API_BASE}/admin/licenses/${encodeURIComponent(licenseCode)}/parameters`,
         {
             method: "PUT",
-            headers: authHeaders({ "Content-Type": "application/json" }),
+            headers: { "Content-Type": "application/json" },
             body: JSON.stringify({ parameters }),
         },
     );
@@ -2523,9 +2438,7 @@ export interface ProgramDownloadRedemption {
 export async function adminGetProgramBuilds(): Promise<{
     builds: Record<string, ProgramBuild | null>;
 }> {
-    const res = await fetch(`${API_BASE}/admin/program-downloads/build`, {
-        headers: authHeaders(),
-    });
+    const res = await apiFetch(`${API_BASE}/admin/program-downloads/build`);
     return (await handleResponse(res)).json();
 }
 
@@ -2537,17 +2450,14 @@ export async function adminListProgramBuilds(
     if (params.platform) search.set("platform", params.platform);
     search.set("offset", String(params.offset ?? 0));
     search.set("limit", String(params.limit ?? 50));
-    const res = await fetch(
+    const res = await apiFetch(
         `${API_BASE}/admin/program-downloads/builds?${search.toString()}`,
-        { headers: authHeaders() },
     );
     return (await handleResponse(res)).json();
 }
 
 export async function adminGetProgramVersionGate(): Promise<ProgramVersionGate> {
-    const res = await fetch(`${API_BASE}/admin/program-downloads/version-gate`, {
-        headers: authHeaders(),
-    });
+    const res = await apiFetch(`${API_BASE}/admin/program-downloads/version-gate`);
     return (await handleResponse(res)).json();
 }
 
@@ -2556,9 +2466,9 @@ export async function adminSetProgramVersionGate(data: {
     blocked_message?: string | null;
     update_message?: string | null;
 }): Promise<ProgramVersionGate> {
-    const res = await fetch(`${API_BASE}/admin/program-downloads/version-gate`, {
+    const res = await apiFetch(`${API_BASE}/admin/program-downloads/version-gate`, {
         method: "PUT",
-        headers: authHeaders({ "Content-Type": "application/json" }),
+        headers: { "Content-Type": "application/json" },
         body: JSON.stringify(data),
     });
     return (await handleResponse(res)).json();
@@ -2571,9 +2481,9 @@ export async function adminCreateProgramDownloadLink(data: {
     notes?: string | null;
     include_keys?: boolean;
 }): Promise<ProgramDownloadLink> {
-    const res = await fetch(`${API_BASE}/admin/program-downloads`, {
+    const res = await apiFetch(`${API_BASE}/admin/program-downloads`, {
         method: "POST",
-        headers: authHeaders({ "Content-Type": "application/json" }),
+        headers: { "Content-Type": "application/json" },
         body: JSON.stringify(data),
     });
     return (await handleResponse(res)).json();
@@ -2600,18 +2510,15 @@ export async function adminListProgramDownloadLinks(
     if (params.max_machines != null) search.set("max_machines", String(params.max_machines));
     search.set("offset", String(params.offset ?? 0));
     search.set("limit", String(params.limit ?? 50));
-    const res = await fetch(`${API_BASE}/admin/program-downloads?${search.toString()}`, {
-        headers: authHeaders(),
-    });
+    const res = await apiFetch(`${API_BASE}/admin/program-downloads?${search.toString()}`);
     return (await handleResponse(res)).json();
 }
 
 export async function adminListProgramDownloadRedemptions(
     linkId: number,
 ): Promise<{ redemptions: ProgramDownloadRedemption[] }> {
-    const res = await fetch(
+    const res = await apiFetch(
         `${API_BASE}/admin/program-downloads/${linkId}/redemptions`,
-        { headers: authHeaders() },
     );
     return (await handleResponse(res)).json();
 }
@@ -2619,9 +2526,8 @@ export async function adminListProgramDownloadRedemptions(
 export async function adminRevokeProgramDownloadLink(
     linkId: number,
 ): Promise<{ revoked: boolean; link: ProgramDownloadLink }> {
-    const res = await fetch(`${API_BASE}/admin/program-downloads/${linkId}`, {
+    const res = await apiFetch(`${API_BASE}/admin/program-downloads/${linkId}`, {
         method: "DELETE",
-        headers: authHeaders(),
     });
     return (await handleResponse(res)).json();
 }
@@ -2646,8 +2552,8 @@ export interface ProgramDownloadInfo {
 export async function getProgramDownloadInfo(
     token: string,
 ): Promise<ProgramDownloadInfo> {
-    const res = await fetch(
-        `${API_BASE}/public/program-download/${encodeURIComponent(token)}/info`,
+    const res = await apiFetch(
+        `${API_BASE}/public/program-download/${encodeURIComponent(token)}/info`, { auth: false },
     );
     return (await handleResponse(res)).json();
 }
@@ -2697,9 +2603,7 @@ export async function listInviteLinks(params: {
     if (params.q) search.set("q", params.q);
     search.set("offset", String(params.offset ?? 0));
     search.set("limit", String(params.limit ?? 50));
-    const res = await fetch(`${API_BASE}/admin/invite-links?${search.toString()}`, {
-        headers: authHeaders(),
-    });
+    const res = await apiFetch(`${API_BASE}/admin/invite-links?${search.toString()}`);
     return (await handleResponse(res)).json();
 }
 
@@ -2709,18 +2613,17 @@ export async function createInviteLink(data: {
     max_uses: number | null;
     expires_in_hours: number | null;
 }): Promise<InviteLinkRecord> {
-    const res = await fetch(`${API_BASE}/admin/invite-links`, {
+    const res = await apiFetch(`${API_BASE}/admin/invite-links`, {
         method: "POST",
-        headers: authHeaders({ "Content-Type": "application/json" }),
+        headers: { "Content-Type": "application/json" },
         body: JSON.stringify(data),
     });
     return (await handleResponse(res)).json();
 }
 
 export async function revokeInviteLink(token: string): Promise<void> {
-    const res = await fetch(`${API_BASE}/admin/invite-links/${encodeURIComponent(token)}`, {
+    const res = await apiFetch(`${API_BASE}/admin/invite-links/${encodeURIComponent(token)}`, {
         method: "DELETE",
-        headers: authHeaders(),
     });
     if (res.status === 204) return;
     await handleResponse(res);
@@ -2730,9 +2633,9 @@ export async function setInviteLinkDefaultPublic(
     token: string,
     isDefaultPublic: boolean,
 ): Promise<InviteLinkRecord> {
-    const res = await fetch(`${API_BASE}/admin/invite-links/${encodeURIComponent(token)}`, {
+    const res = await apiFetch(`${API_BASE}/admin/invite-links/${encodeURIComponent(token)}`, {
         method: "PATCH",
-        headers: authHeaders({ "Content-Type": "application/json" }),
+        headers: { "Content-Type": "application/json" },
         body: JSON.stringify({ is_default_public: isDefaultPublic }),
     });
     return (await handleResponse(res)).json();
@@ -2746,15 +2649,18 @@ export interface InviteLinkKeyRecord extends ApiKeyRecord {
 }
 
 export async function listInviteLinkKeys(token: string): Promise<InviteLinkKeyRecord[]> {
-    const res = await fetch(
+    const res = await apiFetch(
         `${API_BASE}/admin/invite-links/${encodeURIComponent(token)}/keys`,
-        { headers: authHeaders() },
     );
     return (await handleResponse(res)).json();
 }
 
 export async function claimInvite(token: string): Promise<{ key: string; permissions: string; invite_name: string }> {
-    const res = await fetch(`${API_BASE}/invite/${encodeURIComponent(token)}/claim`, {
+    const res = await apiFetch(`${API_BASE}/invite/${encodeURIComponent(token)}/claim`, {
+        auth: false,
+        // Anti-abuse: lets the backend link keys repeatedly minted by the
+        // same browser, so it's sent even before analytics consent.
+        fingerprint: "always",
         method: "POST",
     });
     return (await handleResponse(res)).json();
@@ -2768,7 +2674,7 @@ export interface DefaultInviteRecord {
 
 /** Returns the active default-public invite, or null if none configured. */
 export async function getDefaultPublicInvite(): Promise<DefaultInviteRecord | null> {
-    const res = await fetch(`${API_BASE}/invite/default`);
+    const res = await apiFetch(`${API_BASE}/invite/default`, { auth: false });
     if (res.status === 404) return null;
     return (await handleResponse(res)).json();
 }
@@ -2811,9 +2717,9 @@ export interface AccountMeResponse {
 }
 
 export async function registerAccount(): Promise<{ user: AccountUser; created: boolean }> {
-    const res = await fetch(`${API_BASE}/account/register`, {
+    const res = await apiFetch(`${API_BASE}/account/register`, {
         method: "POST",
-        headers: authHeaders({ "Content-Type": "application/json" }),
+        headers: { "Content-Type": "application/json" },
         body: JSON.stringify({ accept_terms: true }),
     });
     return (await handleResponse(res)).json();
@@ -2827,9 +2733,7 @@ export async function getMyAccount(): Promise<AccountMeResponse> {
         // ``auth-rejected`` cache purge in App.tsx.
         throw new Error("auth_rejected");
     }
-    const res = await fetch(`${API_BASE}/account/me`, {
-        headers: authHeaders(),
-    });
+    const res = await apiFetch(`${API_BASE}/account/me`);
     return (await handleResponse(res)).json();
 }
 
@@ -2866,33 +2770,29 @@ export async function updateMyAccount(payload: {
     show_contributions?: boolean;
     use_in_game_name?: boolean;
 }): Promise<{ user: AccountUser }> {
-    const res = await fetch(`${API_BASE}/account/me`, {
+    const res = await apiFetch(`${API_BASE}/account/me`, {
         method: "PATCH",
-        headers: authHeaders({ "Content-Type": "application/json" }),
+        headers: { "Content-Type": "application/json" },
         body: JSON.stringify(payload),
     });
     return (await handleResponse(res)).json();
 }
 
 export async function regenerateMyDisplayName(): Promise<{ user: AccountUser }> {
-    const res = await fetch(`${API_BASE}/account/regenerate-name`, {
+    const res = await apiFetch(`${API_BASE}/account/regenerate-name`, {
         method: "POST",
-        headers: authHeaders(),
     });
     return (await handleResponse(res)).json();
 }
 
 export async function exportMyData(): Promise<unknown> {
-    const res = await fetch(`${API_BASE}/account/export`, {
-        headers: authHeaders(),
-    });
+    const res = await apiFetch(`${API_BASE}/account/export`);
     return (await handleResponse(res)).json();
 }
 
 export async function deleteMyAccount(): Promise<{ ok: boolean; tombstone: string }> {
-    const res = await fetch(`${API_BASE}/account/me`, {
+    const res = await apiFetch(`${API_BASE}/account/me`, {
         method: "DELETE",
-        headers: authHeaders(),
     });
     return (await handleResponse(res)).json();
 }
@@ -2932,70 +2832,56 @@ export async function adminListUsers(params: {
     if (params.banned) qs.set("banned", "true");
     if (params.genesis) qs.set("genesis", "true");
     if (params.include_deleted === false) qs.set("include_deleted", "false");
-    const res = await fetch(`${API_BASE}/admin/users?${qs.toString()}`, {
-        headers: authHeaders(),
-    });
+    const res = await apiFetch(`${API_BASE}/admin/users?${qs.toString()}`);
     return (await handleResponse(res)).json();
 }
 
 export async function adminGetUserStats(refresh: boolean = false): Promise<{ stats: AdminUserStats; cached: boolean }> {
     const qs = refresh ? "?refresh=true" : "";
-    const res = await fetch(`${API_BASE}/admin/users/stats${qs}`, {
-        headers: authHeaders(),
-    });
+    const res = await apiFetch(`${API_BASE}/admin/users/stats${qs}`);
     return (await handleResponse(res)).json();
 }
 
 export async function adminGetUser(apiKey: string): Promise<{ user: AdminUserListItem }> {
-    const res = await fetch(`${API_BASE}/admin/users/${encodeURIComponent(apiKey)}`, {
-        headers: authHeaders(),
-    });
+    const res = await apiFetch(`${API_BASE}/admin/users/${encodeURIComponent(apiKey)}`);
     return (await handleResponse(res)).json();
 }
 
 export async function adminGetSiblings(apiKey: string): Promise<{ siblings: AdminUserListItem[] }> {
-    const res = await fetch(`${API_BASE}/admin/users/${encodeURIComponent(apiKey)}/siblings`, {
-        headers: authHeaders(),
-    });
+    const res = await apiFetch(`${API_BASE}/admin/users/${encodeURIComponent(apiKey)}/siblings`);
     return (await handleResponse(res)).json();
 }
 
 export async function adminRegenerateName(apiKey: string): Promise<{ user: AdminUserListItem }> {
-    const res = await fetch(`${API_BASE}/admin/users/${encodeURIComponent(apiKey)}/regenerate-name`, {
+    const res = await apiFetch(`${API_BASE}/admin/users/${encodeURIComponent(apiKey)}/regenerate-name`, {
         method: "POST",
-        headers: authHeaders(),
     });
     return (await handleResponse(res)).json();
 }
 
 export async function adminRekeyUser(apiKey: string): Promise<{ new_api_key: string; user: AdminUserListItem }> {
-    const res = await fetch(`${API_BASE}/admin/users/${encodeURIComponent(apiKey)}/rekey`, {
+    const res = await apiFetch(`${API_BASE}/admin/users/${encodeURIComponent(apiKey)}/rekey`, {
         method: "POST",
-        headers: authHeaders(),
     });
     return (await handleResponse(res)).json();
 }
 
 export async function adminReactivateUser(apiKey: string): Promise<{ user: AdminUserListItem }> {
-    const res = await fetch(`${API_BASE}/admin/users/${encodeURIComponent(apiKey)}/reactivate`, {
+    const res = await apiFetch(`${API_BASE}/admin/users/${encodeURIComponent(apiKey)}/reactivate`, {
         method: "POST",
-        headers: authHeaders(),
     });
     return (await handleResponse(res)).json();
 }
 
 export async function adminSoftDeleteUser(apiKey: string): Promise<{ ok: boolean; tombstone: string }> {
-    const res = await fetch(`${API_BASE}/admin/users/${encodeURIComponent(apiKey)}`, {
+    const res = await apiFetch(`${API_BASE}/admin/users/${encodeURIComponent(apiKey)}`, {
         method: "DELETE",
-        headers: authHeaders(),
     });
     return (await handleResponse(res)).json();
 }
 
 export async function adminBanPreview(apiKey: string): Promise<{ ip_hash: string | null; affected_users: AdminUserListItem[] }> {
-    const res = await fetch(`${API_BASE}/admin/users/${encodeURIComponent(apiKey)}/ban-preview`, {
-        headers: authHeaders(),
-    });
+    const res = await apiFetch(`${API_BASE}/admin/users/${encodeURIComponent(apiKey)}/ban-preview`);
     return (await handleResponse(res)).json();
 }
 
@@ -3009,9 +2895,9 @@ export async function adminBanUser(apiKey: string, payload: {
     admin_notes?: string;
     duration_days?: number;
 }): Promise<{ ban: IpBan; revoked_keys: number; deleted_users: number }> {
-    const res = await fetch(`${API_BASE}/admin/users/${encodeURIComponent(apiKey)}/ban`, {
+    const res = await apiFetch(`${API_BASE}/admin/users/${encodeURIComponent(apiKey)}/ban`, {
         method: "POST",
-        headers: authHeaders({ "Content-Type": "application/json" }),
+        headers: { "Content-Type": "application/json" },
         body: JSON.stringify(payload),
     });
     return (await handleResponse(res)).json();
@@ -3032,16 +2918,100 @@ export interface IpBan {
 export async function adminListIpBans(cursor: number | null = null): Promise<{ bans: IpBan[]; next_cursor: number | null }> {
     const qs = new URLSearchParams();
     if (cursor != null) qs.set("cursor", String(cursor));
-    const res = await fetch(`${API_BASE}/admin/ip-bans?${qs.toString()}`, {
-        headers: authHeaders(),
-    });
+    const res = await apiFetch(`${API_BASE}/admin/ip-bans?${qs.toString()}`);
     return (await handleResponse(res)).json();
 }
 
 export async function adminUnbanIp(ipHash: string): Promise<{ ok: boolean }> {
-    const res = await fetch(`${API_BASE}/admin/ip-bans/${encodeURIComponent(ipHash)}`, {
+    const res = await apiFetch(`${API_BASE}/admin/ip-bans/${encodeURIComponent(ipHash)}`, {
         method: "DELETE",
-        headers: authHeaders(),
+    });
+    return (await handleResponse(res)).json();
+}
+
+// --- Admin: browser fingerprints (observe + manual ban) ---
+
+export interface AdminFingerprint {
+    fp_hash: string;
+    /** Short display prefix of ``fp_hash``. */
+    fp: string;
+    first_seen: string | null;
+    last_seen: string | null;
+    hits: number;
+    key_count: number;
+    banned: boolean;
+}
+
+export interface AdminLinkedKey {
+    api_key_id: string;
+    api_key: string | null;
+    name: string | null;
+    display_name: string | null;
+    created_at: string | null;
+    last_seen: string | null;
+    revoked: boolean;
+    deleted: boolean;
+    is_admin: boolean;
+    /** ``fingerprint`` = same browser fingerprint; ``hardware_ip`` = same
+     *  hardware digest on the same IP (weaker evidence, never auto-revoked). */
+    match: "fingerprint" | "hardware_ip";
+    shared_fingerprints: number;
+}
+
+export type FingerprintBanReason = "spam" | "abuse" | "duplicate_account" | "ban_evasion" | "other";
+
+export interface FingerprintBan {
+    fp_hash: string;
+    fp: string;
+    reason: FingerprintBanReason;
+    note: string | null;
+    source_display_name: string | null;
+    created_at: string;
+    expires_at: string | null;
+    lifted_at: string | null;
+}
+
+export async function adminGetUserFingerprints(
+    apiKey: string,
+): Promise<{ fingerprints: AdminFingerprint[]; linked_keys: AdminLinkedKey[] }> {
+    const res = await apiFetch(`${API_BASE}/admin/users/${encodeURIComponent(apiKey)}/fingerprints`);
+    return (await handleResponse(res)).json();
+}
+
+export async function adminFingerprintBanPreview(
+    apiKey: string,
+): Promise<{ fingerprints: AdminFingerprint[]; affected_keys: AdminLinkedKey[] }> {
+    const res = await apiFetch(
+        `${API_BASE}/admin/users/${encodeURIComponent(apiKey)}/fingerprint-ban-preview`,
+    );
+    return (await handleResponse(res)).json();
+}
+
+export async function adminBanFingerprint(
+    apiKey: string,
+    payload: {
+        reason_code: FingerprintBanReason;
+        note?: string;
+        duration_days?: number;
+        revoke_linked_keys: boolean;
+    },
+): Promise<{ banned_fingerprints: number; revoked_keys: number; expires_at: string }> {
+    const res = await apiFetch(`${API_BASE}/admin/users/${encodeURIComponent(apiKey)}/fingerprint-ban`, {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify(payload),
+    });
+    return (await handleResponse(res)).json();
+}
+
+export async function adminListFingerprintBans(): Promise<{ bans: FingerprintBan[] }> {
+    const res = await apiFetch(`${API_BASE}/admin/fingerprint-bans`);
+    return (await handleResponse(res)).json();
+}
+
+export async function adminLiftFingerprintBan(fpHash: string): Promise<{ ok: boolean }> {
+    const res = await apiFetch(`${API_BASE}/admin/fingerprint-bans/${encodeURIComponent(fpHash)}`, {
+        method: "DELETE",
     });
     return (await handleResponse(res)).json();
 }
@@ -3074,16 +3044,14 @@ export async function adminListFlags(params: {
     if (params.reason) qs.set("reason", params.reason);
     if (params.flagged_user) qs.set("flagged_user", params.flagged_user);
     if (params.cursor != null) qs.set("cursor", String(params.cursor));
-    const res = await fetch(`${API_BASE}/admin/flags?${qs.toString()}`, {
-        headers: authHeaders(),
-    });
+    const res = await apiFetch(`${API_BASE}/admin/flags?${qs.toString()}`);
     return (await handleResponse(res)).json();
 }
 
 export async function adminResolveFlag(flagId: number, resolution: "valid" | "abuse" | "dismissed"): Promise<{ flag: UserFlag }> {
-    const res = await fetch(`${API_BASE}/admin/flags/${flagId}/resolve`, {
+    const res = await apiFetch(`${API_BASE}/admin/flags/${flagId}/resolve`, {
         method: "POST",
-        headers: authHeaders({ "Content-Type": "application/json" }),
+        headers: { "Content-Type": "application/json" },
         body: JSON.stringify({ resolution }),
     });
     return (await handleResponse(res)).json();
@@ -3104,9 +3072,7 @@ export interface FeatureFlagPatch {
 }
 
 export async function adminListFeatureFlags(): Promise<{ flags: FeatureFlag[] }> {
-    const res = await fetch(`${API_BASE}/admin/feature-flags`, {
-        headers: authHeaders(),
-    });
+    const res = await apiFetch(`${API_BASE}/admin/feature-flags`);
     return (await handleResponse(res)).json();
 }
 
@@ -3114,9 +3080,9 @@ export async function adminSetFeatureFlag(
     key: string,
     patch: FeatureFlagPatch,
 ): Promise<{ flag: FeatureFlag }> {
-    const res = await fetch(`${API_BASE}/admin/feature-flags/${encodeURIComponent(key)}`, {
+    const res = await apiFetch(`${API_BASE}/admin/feature-flags/${encodeURIComponent(key)}`, {
         method: "PATCH",
-        headers: authHeaders({ "Content-Type": "application/json" }),
+        headers: { "Content-Type": "application/json" },
         body: JSON.stringify(patch),
     });
     return (await handleResponse(res)).json();
@@ -3172,9 +3138,7 @@ export interface SystemCpuInfo {
 }
 
 export async function adminGetCompressionSettings(): Promise<CompressionSettings> {
-    const res = await fetch(`${API_BASE}/admin/settings/compression`, {
-        headers: authHeaders(),
-    });
+    const res = await apiFetch(`${API_BASE}/admin/settings/compression`);
     return (await handleResponse(res)).json();
 }
 
@@ -3182,9 +3146,9 @@ export async function adminSetCompressionSettings(
     level: number,
     threads_preset: CompressionThreadsPreset,
 ): Promise<CompressionSettings> {
-    const res = await fetch(`${API_BASE}/admin/settings/compression`, {
+    const res = await apiFetch(`${API_BASE}/admin/settings/compression`, {
         method: "PATCH",
-        headers: authHeaders({ "Content-Type": "application/json" }),
+        headers: { "Content-Type": "application/json" },
         body: JSON.stringify({ level, threads_preset }),
     });
     return (await handleResponse(res)).json();
@@ -3195,33 +3159,28 @@ export async function adminEstimateCompression(
     threads_preset: CompressionThreadsPreset,
     input_bytes?: number,
 ): Promise<CompressionEstimate> {
-    const res = await fetch(`${API_BASE}/admin/settings/compression/estimate`, {
+    const res = await apiFetch(`${API_BASE}/admin/settings/compression/estimate`, {
         method: "POST",
-        headers: authHeaders({ "Content-Type": "application/json" }),
+        headers: { "Content-Type": "application/json" },
         body: JSON.stringify({ level, threads_preset, input_bytes }),
     });
     return (await handleResponse(res)).json();
 }
 
 export async function adminGetCompressionStatus(): Promise<CompressionStatus> {
-    const res = await fetch(`${API_BASE}/admin/settings/compression/status`, {
-        headers: authHeaders(),
-    });
+    const res = await apiFetch(`${API_BASE}/admin/settings/compression/status`);
     return (await handleResponse(res)).json();
 }
 
 export async function adminGetCompressionMigrationStatus(): Promise<CompressionMigrationStatus> {
-    const res = await fetch(
+    const res = await apiFetch(
         `${API_BASE}/admin/settings/compression/migration-status`,
-        { headers: authHeaders() },
     );
     return (await handleResponse(res)).json();
 }
 
 export async function adminGetSystemCpuInfo(): Promise<SystemCpuInfo> {
-    const res = await fetch(`${API_BASE}/admin/system/cpu-info`, {
-        headers: authHeaders(),
-    });
+    const res = await apiFetch(`${API_BASE}/admin/system/cpu-info`);
     return (await handleResponse(res)).json();
 }
 
@@ -3231,18 +3190,16 @@ export interface RegionOverwriteSettings {
 }
 
 export async function adminGetRegionOverwriteSettings(): Promise<RegionOverwriteSettings> {
-    const res = await fetch(`${API_BASE}/admin/settings/region-overwrite`, {
-        headers: authHeaders(),
-    });
+    const res = await apiFetch(`${API_BASE}/admin/settings/region-overwrite`);
     return (await handleResponse(res)).json();
 }
 
 export async function adminSetRegionOverwriteSettings(
     body: RegionOverwriteSettings,
 ): Promise<RegionOverwriteSettings> {
-    const res = await fetch(`${API_BASE}/admin/settings/region-overwrite`, {
+    const res = await apiFetch(`${API_BASE}/admin/settings/region-overwrite`, {
         method: "PATCH",
-        headers: authHeaders({ "Content-Type": "application/json" }),
+        headers: { "Content-Type": "application/json" },
         body: JSON.stringify(body),
     });
     return (await handleResponse(res)).json();
@@ -3255,16 +3212,13 @@ export interface MapLockInfo {
 }
 
 export async function adminGetMapLock(): Promise<{ lock: MapLockInfo | null }> {
-    const res = await fetch(`${API_BASE}/admin/map-lock`, {
-        headers: authHeaders(),
-    });
+    const res = await apiFetch(`${API_BASE}/admin/map-lock`);
     return (await handleResponse(res)).json();
 }
 
 export async function adminForceReleaseMapLock(): Promise<{ released: boolean }> {
-    const res = await fetch(`${API_BASE}/admin/map-lock/force-release`, {
+    const res = await apiFetch(`${API_BASE}/admin/map-lock/force-release`, {
         method: "POST",
-        headers: authHeaders(),
     });
     return (await handleResponse(res)).json();
 }
@@ -3294,17 +3248,14 @@ export async function adminRunHeavyComputeNow(): Promise<{
     reason?: string;
     status: HeavyComputeStatus;
 }> {
-    const res = await fetch(`${API_BASE}/admin/heavy-compute/run-now`, {
+    const res = await apiFetch(`${API_BASE}/admin/heavy-compute/run-now`, {
         method: "POST",
-        headers: authHeaders(),
     });
     return (await handleResponse(res)).json();
 }
 
 export async function adminGetHeavyComputeStatus(): Promise<HeavyComputeStatus> {
-    const res = await fetch(`${API_BASE}/admin/heavy-compute/status`, {
-        headers: authHeaders(),
-    });
+    const res = await apiFetch(`${API_BASE}/admin/heavy-compute/status`);
     return (await handleResponse(res)).json();
 }
 
@@ -3323,9 +3274,8 @@ export async function adminAuctionRebuild(): Promise<{
     status: string;
     rebuild: AuctionRebuildResult;
 }> {
-    const res = await fetch(`${API_BASE}/admin/auction-rebuild`, {
+    const res = await apiFetch(`${API_BASE}/admin/auction-rebuild`, {
         method: "POST",
-        headers: authHeaders(),
     });
     return (await handleResponse(res)).json();
 }
@@ -3353,7 +3303,7 @@ export async function listActiveMaintenanceNotices(): Promise<{
     // Public endpoint — does NOT require auth so we can show the chip even
     // to anonymous viewers. Don't use authHeaders() here so a missing /
     // invalid X-API-Key never trips the global 401 handler.
-    const res = await fetch(`${API_BASE}/maintenance/notices`);
+    const res = await apiFetch(`${API_BASE}/maintenance/notices`, { auth: false });
     if (!res.ok) return { notices: [] };
     return res.json();
 }
@@ -3362,9 +3312,7 @@ export async function adminListMaintenanceNotices(): Promise<{
     notices: MaintenanceNotice[];
     known_components: KnownMaintenanceComponent[];
 }> {
-    const res = await fetch(`${API_BASE}/admin/maintenance/notices`, {
-        headers: authHeaders(),
-    });
+    const res = await apiFetch(`${API_BASE}/admin/maintenance/notices`);
     return (await handleResponse(res)).json();
 }
 
@@ -3377,11 +3325,11 @@ export async function adminUpsertMaintenanceNotice(
         duration_hours?: number | null;
     },
 ): Promise<{ notice: MaintenanceNotice }> {
-    const res = await fetch(
+    const res = await apiFetch(
         `${API_BASE}/admin/maintenance/notices/${encodeURIComponent(component)}`,
         {
             method: "PUT",
-            headers: authHeaders({ "Content-Type": "application/json" }),
+            headers: { "Content-Type": "application/json" },
             body: JSON.stringify(body),
         },
     );
@@ -3391,11 +3339,10 @@ export async function adminUpsertMaintenanceNotice(
 export async function adminClearMaintenanceNotice(
     component: string,
 ): Promise<{ notice: MaintenanceNotice | null }> {
-    const res = await fetch(
+    const res = await apiFetch(
         `${API_BASE}/admin/maintenance/notices/${encodeURIComponent(component)}`,
         {
             method: "DELETE",
-            headers: authHeaders(),
         },
     );
     return (await handleResponse(res)).json();
@@ -3408,9 +3355,8 @@ export type KeyPermission = "region_overwrite" | "map_features_publish" | "manag
 export async function adminGetKeyPermissions(
     apiKey: string,
 ): Promise<{ key: string; extra_permissions: Record<string, boolean> }> {
-    const res = await fetch(
+    const res = await apiFetch(
         `${API_BASE}/admin/users/${encodeURIComponent(apiKey)}/permissions`,
-        { headers: authHeaders() },
     );
     return (await handleResponse(res)).json();
 }
@@ -3420,11 +3366,11 @@ export async function adminSetKeyPermission(
     permission: KeyPermission,
     enabled: boolean,
 ): Promise<{ key: string; extra_permissions: Record<string, boolean> }> {
-    const res = await fetch(
+    const res = await apiFetch(
         `${API_BASE}/admin/users/${encodeURIComponent(apiKey)}/permissions`,
         {
             method: "PATCH",
-            headers: authHeaders({ "Content-Type": "application/json" }),
+            headers: { "Content-Type": "application/json" },
             body: JSON.stringify({ permission, enabled }),
         },
     );
@@ -3497,25 +3443,21 @@ export interface PromoPatchBody {
 
 /** Public: the currently active, non-expired promo (requires an API key). */
 export async function getActivePromo(): Promise<{ promo: PromoEvent | null }> {
-    const res = await fetch(`${API_BASE}/promos/active`, {
-        headers: authHeaders(),
-    });
+    const res = await apiFetch(`${API_BASE}/promos/active`);
     return (await handleResponse(res)).json();
 }
 
 export async function adminListPromos(): Promise<{ promos: PromoEvent[] }> {
-    const res = await fetch(`${API_BASE}/admin/promos`, {
-        headers: authHeaders(),
-    });
+    const res = await apiFetch(`${API_BASE}/admin/promos`);
     return (await handleResponse(res)).json();
 }
 
 export async function adminCreatePromo(
     body: PromoCreateBody,
 ): Promise<{ promo: PromoEvent }> {
-    const res = await fetch(`${API_BASE}/admin/promos`, {
+    const res = await apiFetch(`${API_BASE}/admin/promos`, {
         method: "POST",
-        headers: authHeaders({ "Content-Type": "application/json" }),
+        headers: { "Content-Type": "application/json" },
         body: JSON.stringify(body),
     });
     return (await handleResponse(res)).json();
@@ -3525,9 +3467,9 @@ export async function adminUpdatePromo(
     id: string,
     patch: PromoPatchBody,
 ): Promise<{ promo: PromoEvent }> {
-    const res = await fetch(`${API_BASE}/admin/promos/${encodeURIComponent(id)}`, {
+    const res = await apiFetch(`${API_BASE}/admin/promos/${encodeURIComponent(id)}`, {
         method: "PATCH",
-        headers: authHeaders({ "Content-Type": "application/json" }),
+        headers: { "Content-Type": "application/json" },
         body: JSON.stringify(patch),
     });
     return (await handleResponse(res)).json();
@@ -3539,11 +3481,10 @@ export async function adminUploadPromoImage(
 ): Promise<{ promo: PromoEvent }> {
     const form = new FormData();
     form.append("file", file);
-    const res = await fetch(
+    const res = await apiFetch(
         `${API_BASE}/admin/promos/${encodeURIComponent(id)}/image`,
         {
             method: "POST",
-            headers: authHeaders(),
             body: form,
         },
     );
@@ -3551,9 +3492,8 @@ export async function adminUploadPromoImage(
 }
 
 export async function adminDeletePromo(id: string): Promise<{ deleted: boolean }> {
-    const res = await fetch(`${API_BASE}/admin/promos/${encodeURIComponent(id)}`, {
+    const res = await apiFetch(`${API_BASE}/admin/promos/${encodeURIComponent(id)}`, {
         method: "DELETE",
-        headers: authHeaders(),
     });
     return (await handleResponse(res)).json();
 }
@@ -3566,24 +3506,21 @@ export interface TotpStatus {
 }
 
 export async function adminTotpStatus(): Promise<TotpStatus> {
-    const res = await fetch(`${API_BASE}/admin/totp/status`, {
-        headers: authHeaders(),
-    });
+    const res = await apiFetch(`${API_BASE}/admin/totp/status`);
     return (await handleResponse(res)).json();
 }
 
 export async function adminTotpEnroll(): Promise<{ secret: string; otpauth_uri: string }> {
-    const res = await fetch(`${API_BASE}/admin/totp/enroll`, {
+    const res = await apiFetch(`${API_BASE}/admin/totp/enroll`, {
         method: "POST",
-        headers: authHeaders(),
     });
     return (await handleResponse(res)).json();
 }
 
 export async function adminTotpConfirm(code: string): Promise<{ enrolled: boolean }> {
-    const res = await fetch(`${API_BASE}/admin/totp/confirm`, {
+    const res = await apiFetch(`${API_BASE}/admin/totp/confirm`, {
         method: "POST",
-        headers: authHeaders({ "Content-Type": "application/json" }),
+        headers: { "Content-Type": "application/json" },
         body: JSON.stringify({ code }),
     });
     return (await handleResponse(res)).json();
@@ -3604,24 +3541,20 @@ export interface BackupListResponse {
 }
 
 export async function adminListBackups(): Promise<BackupListResponse> {
-    const res = await fetch(`${API_BASE}/admin/backups`, {
-        headers: authHeaders(),
-    });
+    const res = await apiFetch(`${API_BASE}/admin/backups`);
     return (await handleResponse(res)).json();
 }
 
 export async function adminCreateBackup(): Promise<{ created: string }> {
-    const res = await fetch(`${API_BASE}/admin/backups/create`, {
+    const res = await apiFetch(`${API_BASE}/admin/backups/create`, {
         method: "POST",
-        headers: authHeaders(),
     });
     return (await handleResponse(res)).json();
 }
 
 export async function adminCleanupBackups(): Promise<{ deleted: number }> {
-    const res = await fetch(`${API_BASE}/admin/backups/cleanup-now`, {
+    const res = await apiFetch(`${API_BASE}/admin/backups/cleanup-now`, {
         method: "POST",
-        headers: authHeaders(),
     });
     return (await handleResponse(res)).json();
 }
@@ -3630,9 +3563,9 @@ export async function adminRestoreBackup(
     key: string,
     totpCode: string,
 ): Promise<{ restored_from: string; orphaned_contributions: number; backup_taken_at: string | null }> {
-    const res = await fetch(`${API_BASE}/admin/backups/restore`, {
+    const res = await apiFetch(`${API_BASE}/admin/backups/restore`, {
         method: "POST",
-        headers: authHeaders({ "Content-Type": "application/json" }),
+        headers: { "Content-Type": "application/json" },
         body: JSON.stringify({ key, confirm: true, totp_code: totpCode }),
     });
     return (await handleResponse(res)).json();
@@ -3646,9 +3579,7 @@ export interface LastRestoreInfo {
 }
 
 export async function adminLastBackupRestore(): Promise<{ last_restore: LastRestoreInfo | null }> {
-    const res = await fetch(`${API_BASE}/admin/backups/last-restore`, {
-        headers: authHeaders(),
-    });
+    const res = await apiFetch(`${API_BASE}/admin/backups/last-restore`);
     return (await handleResponse(res)).json();
 }
 
@@ -3690,9 +3621,9 @@ export async function adminCreateBackupDownloadLink(args: {
     ttl_seconds: number;
     label?: string;
 }): Promise<BackupDownloadLink> {
-    const res = await fetch(`${API_BASE}/admin/backups/download-links`, {
+    const res = await apiFetch(`${API_BASE}/admin/backups/download-links`, {
         method: "POST",
-        headers: authHeaders({ "Content-Type": "application/json" }),
+        headers: { "Content-Type": "application/json" },
         body: JSON.stringify({
             key: args.key,
             ttl_seconds: args.ttl_seconds,
@@ -3703,9 +3634,7 @@ export async function adminCreateBackupDownloadLink(args: {
 }
 
 export async function adminListBackupDownloadLinks(): Promise<{ links: BackupDownloadLink[] }> {
-    const res = await fetch(`${API_BASE}/admin/backups/download-links`, {
-        headers: authHeaders(),
-    });
+    const res = await apiFetch(`${API_BASE}/admin/backups/download-links`);
     return (await handleResponse(res)).json();
 }
 
@@ -3771,9 +3700,9 @@ export interface ClaimTypeSubmitResult {
 export async function submitTraderClaimTypes(
     items: ClaimTypeSubmitItem[],
 ): Promise<ClaimTypeSubmitResult> {
-    const res = await fetch(`${API_BASE}/trader-claim-types`, {
+    const res = await apiFetch(`${API_BASE}/trader-claim-types`, {
         method: "POST",
-        headers: authHeaders({ "Content-Type": "application/json" }),
+        headers: { "Content-Type": "application/json" },
         body: JSON.stringify({ items }),
     });
     return (await handleResponse(res)).json();
@@ -3813,9 +3742,9 @@ export interface EmptyClaimSubmitResult {
 export async function submitTraderClaimEmpty(
     items: EmptyClaimSubmitItem[],
 ): Promise<EmptyClaimSubmitResult> {
-    const res = await fetch(`${API_BASE}/trader-claim-empty`, {
+    const res = await apiFetch(`${API_BASE}/trader-claim-empty`, {
         method: "POST",
-        headers: authHeaders({ "Content-Type": "application/json" }),
+        headers: { "Content-Type": "application/json" },
         body: JSON.stringify({ items }),
     });
     return (await handleResponse(res)).json();
@@ -3850,9 +3779,9 @@ export interface TraderContributionResult {
 export async function contributeTraders(
     payload: TraderContributionPayload,
 ): Promise<TraderContributionResult> {
-    const res = await fetch(`${API_BASE}/contribute-traders`, {
+    const res = await apiFetch(`${API_BASE}/contribute-traders`, {
         method: "POST",
-        headers: authHeaders({ "Content-Type": "application/json" }),
+        headers: { "Content-Type": "application/json" },
         body: JSON.stringify(payload),
     });
     return (await handleResponse(res)).json();
@@ -3868,7 +3797,7 @@ export interface TraderAuditMapEntry {
 export async function getTradersAuditIndex(): Promise<{
     traders: Record<string, TraderAuditMapEntry>;
 }> {
-    const res = await fetch(`${API_BASE}/traders/audit`);
+    const res = await apiFetch(`${API_BASE}/traders/audit`, { auth: false });
     return (await handleResponse(res)).json();
 }
 
@@ -3904,9 +3833,7 @@ export async function getMyTraderContributions(params: {
     if (params.limit != null) qs.set("limit", String(params.limit));
     if (params.offset != null) qs.set("offset", String(params.offset));
     const suffix = qs.toString() ? `?${qs}` : "";
-    const res = await fetch(`${API_BASE}/account/contribute-traders${suffix}`, {
-        headers: authHeaders(),
-    });
+    const res = await apiFetch(`${API_BASE}/account/contribute-traders${suffix}`);
     return (await handleResponse(res)).json();
 }
 
@@ -3948,9 +3875,7 @@ export async function adminListTraderAudit(params: {
         if (v != null) qs.set(k, String(v));
     }
     const suffix = qs.toString() ? `?${qs}` : "";
-    const res = await fetch(`${API_BASE}/admin/traders/audit${suffix}`, {
-        headers: authHeaders(),
-    });
+    const res = await apiFetch(`${API_BASE}/admin/traders/audit${suffix}`);
     return (await handleResponse(res)).json();
 }
 
@@ -3994,9 +3919,7 @@ export async function adminListTraders(params: {
         if (v != null) qs.set(k, String(v));
     }
     const suffix = qs.toString() ? `?${qs}` : "";
-    const res = await fetch(`${API_BASE}/admin/traders${suffix}`, {
-        headers: authHeaders(),
-    });
+    const res = await apiFetch(`${API_BASE}/admin/traders${suffix}`);
     return (await handleResponse(res)).json();
 }
 
@@ -4004,9 +3927,9 @@ export async function adminEditTrader(
     traderId: string,
     body: { label?: string; trader_type?: TraderType; x?: number; z?: number },
 ): Promise<{ updated: string; feature: unknown }> {
-    const res = await fetch(`${API_BASE}/admin/traders/${encodeURIComponent(traderId)}`, {
+    const res = await apiFetch(`${API_BASE}/admin/traders/${encodeURIComponent(traderId)}`, {
         method: "PATCH",
-        headers: authHeaders({ "Content-Type": "application/json" }),
+        headers: { "Content-Type": "application/json" },
         body: JSON.stringify(body),
     });
     return (await handleResponse(res)).json();
@@ -4016,9 +3939,8 @@ export async function adminDeleteTrader(traderId: string): Promise<{
     deleted: string;
     feature: unknown;
 }> {
-    const res = await fetch(`${API_BASE}/admin/traders/${encodeURIComponent(traderId)}`, {
+    const res = await apiFetch(`${API_BASE}/admin/traders/${encodeURIComponent(traderId)}`, {
         method: "DELETE",
-        headers: authHeaders(),
     });
     return (await handleResponse(res)).json();
 }
@@ -4027,9 +3949,9 @@ export async function adminDeleteTradersByUser(actorApiKeyId: string): Promise<{
     deleted: number;
     trader_ids: string[];
 }> {
-    const res = await fetch(
+    const res = await apiFetch(
         `${API_BASE}/admin/traders/by-user/${encodeURIComponent(actorApiKeyId)}`,
-        { method: "DELETE", headers: authHeaders() },
+        { method: "DELETE" },
     );
     return (await handleResponse(res)).json();
 }
@@ -4063,9 +3985,7 @@ export async function adminListTradersInArea(box: {
         min_z: String(Math.round(box.min_z)),
         max_z: String(Math.round(box.max_z)),
     });
-    const res = await fetch(`${API_BASE}/admin/traders/in-area?${qs}`, {
-        headers: authHeaders(),
-    });
+    const res = await apiFetch(`${API_BASE}/admin/traders/in-area?${qs}`);
     return (await handleResponse(res)).json();
 }
 
@@ -4075,9 +3995,9 @@ export async function adminBulkDeleteTraders(traderIds: string[]): Promise<{
     trader_ids: string[];
     not_found: string[];
 }> {
-    const res = await fetch(`${API_BASE}/admin/traders/bulk-delete`, {
+    const res = await apiFetch(`${API_BASE}/admin/traders/bulk-delete`, {
         method: "POST",
-        headers: authHeaders({ "Content-Type": "application/json" }),
+        headers: { "Content-Type": "application/json" },
         body: JSON.stringify({ trader_ids: traderIds, confirm: true }),
     });
     return (await handleResponse(res)).json();
@@ -4088,9 +4008,9 @@ export async function adminRevertTraderAudit(auditId: number): Promise<{
     audit_id: number;
     still_present: boolean;
 }> {
-    const res = await fetch(`${API_BASE}/admin/traders/audit/${auditId}/revert`, {
+    const res = await apiFetch(`${API_BASE}/admin/traders/audit/${auditId}/revert`, {
         method: "POST",
-        headers: authHeaders({ "Content-Type": "application/json" }),
+        headers: { "Content-Type": "application/json" },
         body: JSON.stringify({ confirm: true }),
     });
     return (await handleResponse(res)).json();
@@ -4100,9 +4020,8 @@ export async function adminRevertTraderAudit(auditId: number): Promise<{
 export async function adminListBackupDownloadRedemptions(
     linkId: number,
 ): Promise<{ redemptions: BackupDownloadRedemption[] }> {
-    const res = await fetch(
+    const res = await apiFetch(
         `${API_BASE}/admin/backups/download-links/${linkId}/redemptions`,
-        { headers: authHeaders() },
     );
     return (await handleResponse(res)).json();
 }
@@ -4110,9 +4029,9 @@ export async function adminListBackupDownloadRedemptions(
 export async function adminRevokeBackupDownloadLink(
     linkId: number,
 ): Promise<{ revoked: boolean; link: BackupDownloadLink }> {
-    const res = await fetch(
+    const res = await apiFetch(
         `${API_BASE}/admin/backups/download-links/${linkId}`,
-        { method: "DELETE", headers: authHeaders() },
+        { method: "DELETE" },
     );
     return (await handleResponse(res)).json();
 }
@@ -4147,67 +4066,65 @@ export interface WebAuthnCredential {
 }
 
 export async function adminWebauthnStatus(): Promise<WebAuthnStatus> {
-    const res = await fetch(`${API_BASE}/admin/webauthn/status`, { headers: authHeaders() });
+    const res = await apiFetch(`${API_BASE}/admin/webauthn/status`);
     return (await handleResponse(res)).json();
 }
 
 export async function adminWebauthnGetStrictMode(): Promise<StrictModeStatus> {
-    const res = await fetch(`${API_BASE}/admin/webauthn/strict-mode`, { headers: authHeaders() });
+    const res = await apiFetch(`${API_BASE}/admin/webauthn/strict-mode`);
     return (await handleResponse(res)).json();
 }
 
 export async function adminWebauthnSetStrictMode(enabled: boolean): Promise<{ enabled: boolean }> {
-    const res = await fetch(`${API_BASE}/admin/webauthn/strict-mode`, {
+    const res = await apiFetch(`${API_BASE}/admin/webauthn/strict-mode`, {
         method: "PUT",
-        headers: authHeaders({ "Content-Type": "application/json" }),
+        headers: { "Content-Type": "application/json" },
         body: JSON.stringify({ enabled }),
     });
     return (await handleResponse(res)).json();
 }
 
 export async function adminWebauthnListCredentials(): Promise<{ credentials: WebAuthnCredential[] }> {
-    const res = await fetch(`${API_BASE}/admin/webauthn/credentials`, { headers: authHeaders() });
+    const res = await apiFetch(`${API_BASE}/admin/webauthn/credentials`);
     return (await handleResponse(res)).json();
 }
 
 export async function adminWebauthnDeleteCredential(id: number): Promise<void> {
-    const res = await fetch(`${API_BASE}/admin/webauthn/credentials/${id}`, {
+    const res = await apiFetch(`${API_BASE}/admin/webauthn/credentials/${id}`, {
         method: "DELETE",
-        headers: authHeaders(),
     });
     await handleResponse(res);
 }
 
 export async function adminWebauthnRegisterBegin(name: string): Promise<{ options: unknown }> {
-    const res = await fetch(`${API_BASE}/admin/webauthn/register/begin`, {
+    const res = await apiFetch(`${API_BASE}/admin/webauthn/register/begin`, {
         method: "POST",
-        headers: authHeaders({ "Content-Type": "application/json" }),
+        headers: { "Content-Type": "application/json" },
         body: JSON.stringify({ name }),
     });
     return (await handleResponse(res)).json();
 }
 
 export async function adminWebauthnRegisterComplete(name: string, credential: unknown): Promise<{ registered: boolean; id: number }> {
-    const res = await fetch(`${API_BASE}/admin/webauthn/register/complete`, {
+    const res = await apiFetch(`${API_BASE}/admin/webauthn/register/complete`, {
         method: "POST",
-        headers: authHeaders({ "Content-Type": "application/json" }),
+        headers: { "Content-Type": "application/json" },
         body: JSON.stringify({ name, credential }),
     });
     return (await handleResponse(res)).json();
 }
 
 export async function adminWebauthnAuthBegin(): Promise<{ options: unknown }> {
-    const res = await fetch(`${API_BASE}/admin/webauthn/auth/begin`, {
+    const res = await apiFetch(`${API_BASE}/admin/webauthn/auth/begin`, {
         method: "POST",
-        headers: authHeaders(),
     });
     return (await handleResponse(res)).json();
 }
 
 export async function adminWebauthnAuthComplete(credential: unknown): Promise<{ session_token: string; expires_in: number }> {
-    const res = await fetch(`${API_BASE}/admin/webauthn/auth/complete`, {
+    const res = await apiFetch(`${API_BASE}/admin/webauthn/auth/complete`, {
         method: "POST",
-        headers: authHeaders({ "Content-Type": "application/json" }),
+        headers: { "Content-Type": "application/json" },
         body: JSON.stringify({ credential }),
     });
     return (await handleResponse(res)).json();
@@ -4215,9 +4132,8 @@ export async function adminWebauthnAuthComplete(credential: unknown): Promise<{ 
 
 export async function adminWebauthnLogout(): Promise<void> {
     try {
-        await fetch(`${API_BASE}/admin/webauthn/logout`, {
+        await apiFetch(`${API_BASE}/admin/webauthn/logout`, {
             method: "POST",
-            headers: authHeaders(),
         });
     } catch {
         // best effort � clear locally regardless
@@ -4243,9 +4159,7 @@ export interface ResourcesStatus {
 }
 
 export async function getResourcesStatus(): Promise<ResourcesStatus> {
-    const res = await fetch(`${API_BASE}/admin/resources/status`, {
-        headers: authHeaders(),
-    });
+    const res = await apiFetch(`${API_BASE}/admin/resources/status`);
     return (await handleResponse(res)).json();
 }
 
@@ -4256,14 +4170,16 @@ export async function getResourcesStatus(): Promise<ResourcesStatus> {
  * actual unpack into R2 then runs in a background worker. Poll
  * ``getResourcesUploadJob`` for live progress.
  */
-export function uploadResourcesBundle(
+export async function uploadResourcesBundle(
     file: File,
     onProgress?: (percent: number) => void,
 ): Promise<{ job_id: string; size_bytes: number }> {
+    const url = `${UPLOAD_API_BASE}/admin/resources/upload`;
+    const globalHeaders = await buildGlobalHeaders(url);
     return new Promise((resolve, reject) => {
         const xhr = new XMLHttpRequest();
-        xhr.open("POST", `${UPLOAD_API_BASE}/admin/resources/upload`);
-        for (const [headerName, headerValue] of Object.entries(authHeaders())) {
+        xhr.open("POST", url);
+        for (const [headerName, headerValue] of Object.entries(globalHeaders)) {
             xhr.setRequestHeader(headerName, headerValue);
         }
         xhr.setRequestHeader("Content-Type", "application/zip");
@@ -4321,16 +4237,12 @@ export interface ResourcesUploadJob {
 }
 
 export async function getResourcesUploadJob(jobId: string): Promise<ResourcesUploadJob> {
-    const res = await fetch(`${API_BASE}/admin/resources/jobs/${encodeURIComponent(jobId)}`, {
-        headers: authHeaders(),
-    });
+    const res = await apiFetch(`${API_BASE}/admin/resources/jobs/${encodeURIComponent(jobId)}`);
     return (await handleResponse(res)).json();
 }
 
 export async function getActiveResourcesUploadJob(): Promise<ResourcesUploadJob | null> {
-    const res = await fetch(`${API_BASE}/admin/resources/jobs/active`, {
-        headers: authHeaders(),
-    });
+    const res = await apiFetch(`${API_BASE}/admin/resources/jobs/active`);
     const body = await (await handleResponse(res)).json();
     return body.job ?? null;
 }
@@ -4354,9 +4266,7 @@ export interface ResourcesManifest {
 }
 
 export async function getResourcesManifest(): Promise<ResourcesManifest> {
-    const res = await fetch(`${API_BASE}/admin/resources/manifest`, {
-        headers: authHeaders(),
-    });
+    const res = await apiFetch(`${API_BASE}/admin/resources/manifest`);
     return (await handleResponse(res)).json();
 }
 
@@ -4386,8 +4296,7 @@ export async function getResourcesDeposits(opts: {
     });
     if (opts.types && opts.types.length > 0) params.set("types", opts.types.join(","));
     if (opts.cursor != null) params.set("cursor", String(opts.cursor));
-    const res = await fetch(`${API_BASE}/admin/resources/deposits?${params.toString()}`, {
-        headers: authHeaders(),
+    const res = await apiFetch(`${API_BASE}/admin/resources/deposits?${params.toString()}`, {
         signal: opts.signal,
     });
     return (await handleResponse(res)).json();
@@ -4406,7 +4315,15 @@ export interface UsageWindow {
 export interface UsageSummary extends UsageWindow {
     previous_from: string;
     previous_to: string;
-    totals: { events: number; previous_events: number; distinct_actors: number };
+    totals: {
+        events: number;
+        previous_events: number;
+        distinct_actors: number;
+        distinct_ips: number;
+        distinct_fingerprints: number;
+        /** Keys merged via shared browser fingerprints ? an estimate. */
+        estimated_users: number;
+    };
     per_category: Array<{ category: string; count: number; previous_count: number }>;
 }
 
@@ -4492,6 +4409,7 @@ export interface UsagePages extends UsageWindow {
         views: number;
         distinct_actors: number;
         distinct_ips: number;
+        distinct_fps: number;
     }>;
     timeline: Array<{ bucket: string; path: string; count: number }>;
 }
@@ -4504,6 +4422,7 @@ export interface UsagePageEntities extends UsageWindow {
         views: number;
         distinct_actors: number;
         distinct_ips: number;
+        distinct_fps: number;
     }>;
 }
 
@@ -4525,6 +4444,41 @@ export interface UsageMapLayers extends UsageWindow {
     timeline: Array<{ bucket: string; series: string; count: number }>;
     snapshot_timeline: Array<{ bucket: string; series: string; count: number }>;
     top_settings: Array<{ layer: string; setting: string; value: string; count: number }>;
+}
+
+export interface UsageIdentityCounts {
+    keys: number;
+    ips: number;
+    fingerprints: number;
+    /** Keys / fingerprints merged into estimated real users. */
+    merged: number;
+}
+
+export interface UsageIdentityKey {
+    api_key_id: string;
+    api_key: string | null;
+    name: string | null;
+    display_name: string | null;
+    created_at: string | null;
+    last_used_at: string | null;
+    revoked: boolean;
+}
+
+export interface UsageIdentities extends UsageWindow {
+    granularity: UsageGranularity;
+    /** First fingerprint ever recorded; earlier data has no fingerprints. */
+    data_since: string | null;
+    totals: UsageIdentityCounts;
+    timeline: Array<{ bucket: string } & UsageIdentityCounts>;
+    clusters: Array<{ keys: UsageIdentityKey[]; fingerprints: number }>;
+    top_fingerprints: Array<{
+        fp: string;
+        keys: number;
+        ips: number;
+        hits: number;
+        first_seen: string | null;
+        last_seen: string | null;
+    }>;
 }
 
 export interface UsageActorHistory {
@@ -4553,6 +4507,7 @@ export interface UsagePromoActionStat {
     count: number;
     distinct_actors: number;
     distinct_ips: number;
+    distinct_fps: number;
 }
 
 export interface UsagePromo extends UsageWindow {
@@ -4592,8 +4547,7 @@ function _usageQS(params: Record<string, string | number | undefined | null>): s
 }
 
 async function _usageGet<T>(path: string, params: Record<string, string | number | undefined | null>, signal?: AbortSignal): Promise<T> {
-    const res = await fetch(`${API_BASE}/admin/usage/${path}${_usageQS(params)}`, {
-        headers: authHeaders(),
+    const res = await apiFetch(`${API_BASE}/admin/usage/${path}${_usageQS(params)}`, {
         signal,
     });
     return (await handleResponse(res)).json();
@@ -4626,6 +4580,8 @@ export const adminUsage = {
         _usageGet<UsagePageEntities>("page-entities", { from: p.from, to: p.to, path: p.path, limit: p.limit }, signal),
     mapLayers: (p: UsageGranularityParams & { settings_limit?: number; min_activity_gap_seconds?: number }, signal?: AbortSignal) =>
         _usageGet<UsageMapLayers>("map-layers", { from: p.from, to: p.to, granularity: p.granularity, settings_limit: p.settings_limit, min_activity_gap_seconds: p.min_activity_gap_seconds ? p.min_activity_gap_seconds : undefined }, signal),
+    identities: (p: UsageGranularityParams & { limit?: number }, signal?: AbortSignal) =>
+        _usageGet<UsageIdentities>("identities", { from: p.from, to: p.to, granularity: p.granularity, limit: p.limit }, signal),
     actorHistory: (
         p: UsageWindowParams & { api_key: string; limit?: number; offset?: number },
         signal?: AbortSignal,
@@ -4734,27 +4690,27 @@ export type RouteAnalyticsInteractionPayload =
 
 export const routeAnalytics = {
     async save(payload: RouteAnalyticsSavePayload, signal?: AbortSignal): Promise<RouteAnalyticsSaveResponse> {
-        const res = await fetch(`${API_BASE}/route-analytics/save`, {
+        const res = await apiFetch(`${API_BASE}/route-analytics/save`, {
             method: "POST",
-            headers: authHeaders({ "Content-Type": "application/json" }),
+            headers: { "Content-Type": "application/json" },
             body: JSON.stringify(payload),
             signal,
         });
         return (await handleResponse(res)).json();
     },
     async plan(payload: RouteAnalyticsPlanPayload, signal?: AbortSignal): Promise<RouteAnalyticsPlanResponse> {
-        const res = await fetch(`${API_BASE}/route-analytics/plan`, {
+        const res = await apiFetch(`${API_BASE}/route-analytics/plan`, {
             method: "POST",
-            headers: authHeaders({ "Content-Type": "application/json" }),
+            headers: { "Content-Type": "application/json" },
             body: JSON.stringify(payload),
             signal,
         });
         return (await handleResponse(res)).json();
     },
     async interaction(payload: RouteAnalyticsInteractionPayload, signal?: AbortSignal): Promise<{ status: string }> {
-        const res = await fetch(`${API_BASE}/route-analytics/interaction`, {
+        const res = await apiFetch(`${API_BASE}/route-analytics/interaction`, {
             method: "POST",
-            headers: authHeaders({ "Content-Type": "application/json" }),
+            headers: { "Content-Type": "application/json" },
             body: JSON.stringify(payload),
             signal,
         });
@@ -4846,7 +4802,8 @@ export interface PublicRoadWorkersBundle extends UsageWindow {
 export const publicRoadWorkers = {
     async get(days?: number, signal?: AbortSignal): Promise<PublicRoadWorkersBundle> {
         const qs = days != null ? `?days=${encodeURIComponent(days)}` : "";
-        const res = await fetch(`${API_BASE}/public/road-workers${qs}`, {
+        const res = await apiFetch(`${API_BASE}/public/road-workers${qs}`, {
+            auth: false,
             signal,
         });
         return (await handleResponse(res)).json();
@@ -4976,8 +4933,7 @@ async function _routePlannerGet<T>(
     params: Record<string, string | number | undefined | null>,
     signal?: AbortSignal,
 ): Promise<T> {
-    const res = await fetch(`${API_BASE}/admin/route-planner${path}${_usageQS(params)}`, {
-        headers: authHeaders(),
+    const res = await apiFetch(`${API_BASE}/admin/route-planner${path}${_usageQS(params)}`, {
         signal,
     });
     return (await handleResponse(res)).json();
@@ -5064,9 +5020,9 @@ export const siteSearchAnalytics = {
         payload: SiteSearchAnalyticsPayload,
         signal?: AbortSignal,
     ): Promise<{ status: "inserted" | "merged"; search_count: number }> {
-        const res = await fetch(`${API_BASE}/site-search-analytics/search`, {
+        const res = await apiFetch(`${API_BASE}/site-search-analytics/search`, {
             method: "POST",
-            headers: authHeaders({ "Content-Type": "application/json" }),
+            headers: { "Content-Type": "application/json" },
             body: JSON.stringify(payload),
             signal,
             keepalive: true,
@@ -5211,8 +5167,7 @@ export const adminSiteSearch = {
             top_limit: p.top_limit,
             heatmap_cell: p.heatmap_cell,
         });
-        const res = await fetch(`${API_BASE}/admin/site-search${qs}`, {
-            headers: authHeaders(),
+        const res = await apiFetch(`${API_BASE}/admin/site-search${qs}`, {
             signal,
         });
         return (await handleResponse(res)).json();
@@ -5384,74 +5339,70 @@ export const groupingLibrary = {
         if (opts.page != null) params.set("page", String(opts.page));
         if (opts.pageSize != null) params.set("page_size", String(opts.pageSize));
         const qs = params.toString();
-        const res = await fetch(`${API_BASE}/groupings/library${qs ? `?${qs}` : ""}`, {
-            headers: authHeaders(),
+        const res = await apiFetch(`${API_BASE}/groupings/library${qs ? `?${qs}` : ""}`, {
             signal,
         });
         return (await handleResponse(res)).json();
     },
 
     async get(id: string, signal?: AbortSignal): Promise<LibraryGroupingCard> {
-        const res = await fetch(`${API_BASE}/groupings/library/${encodeURIComponent(id)}`, {
-            headers: authHeaders(),
+        const res = await apiFetch(`${API_BASE}/groupings/library/${encodeURIComponent(id)}`, {
             signal,
         });
         return (await handleResponse(res)).json();
     },
 
     async history(id: string, signal?: AbortSignal): Promise<{ items: LibraryHistoryEntry[] }> {
-        const res = await fetch(
+        const res = await apiFetch(
             `${API_BASE}/groupings/library/${encodeURIComponent(id)}/history`,
-            { headers: authHeaders(), signal },
+            { signal },
         );
         return (await handleResponse(res)).json();
     },
 
     async version(id: string, version: number, signal?: AbortSignal): Promise<LibraryVersionSnapshot> {
-        const res = await fetch(
+        const res = await apiFetch(
             `${API_BASE}/groupings/library/${encodeURIComponent(id)}/versions/${version}`,
-            { headers: authHeaders(), signal },
+            { signal },
         );
         return (await handleResponse(res)).json();
     },
 
     async mine(signal?: AbortSignal): Promise<{ items: LibraryGroupingCard[] }> {
-        const res = await fetch(`${API_BASE}/groupings/library/mine`, {
-            headers: authHeaders(),
+        const res = await apiFetch(`${API_BASE}/groupings/library/mine`, {
             signal,
         });
         return (await handleResponse(res)).json();
     },
 
     async subscriptions(signal?: AbortSignal): Promise<{ items: LibrarySubscription[] }> {
-        const res = await fetch(`${API_BASE}/groupings/library/subscriptions`, {
-            headers: authHeaders(),
+        const res = await apiFetch(`${API_BASE}/groupings/library/subscriptions`, {
             signal,
         });
         return (await handleResponse(res)).json();
     },
 
     async userReputation(apiKeyId: string, signal?: AbortSignal): Promise<UserReputation> {
-        const res = await fetch(
+        const res = await apiFetch(
             `${API_BASE}/users/${encodeURIComponent(apiKeyId)}/reputation`,
-            { headers: authHeaders(), signal },
+            { signal },
         );
         return (await handleResponse(res)).json();
     },
 
     async publish(payload: PublishGroupingPayload): Promise<LibraryGroupingCard> {
-        const res = await fetch(`${API_BASE}/groupings/library`, {
+        const res = await apiFetch(`${API_BASE}/groupings/library`, {
             method: "POST",
-            headers: authHeaders({ "Content-Type": "application/json" }),
+            headers: { "Content-Type": "application/json" },
             body: JSON.stringify(payload),
         });
         return (await handleResponse(res)).json();
     },
 
     async edit(id: string, payload: EditGroupingPayload): Promise<LibraryGroupingCard> {
-        const res = await fetch(`${API_BASE}/groupings/library/${encodeURIComponent(id)}`, {
+        const res = await apiFetch(`${API_BASE}/groupings/library/${encodeURIComponent(id)}`, {
             method: "PATCH",
-            headers: authHeaders({ "Content-Type": "application/json" }),
+            headers: { "Content-Type": "application/json" },
             body: JSON.stringify(payload),
         });
         return (await handleResponse(res)).json();
@@ -5461,9 +5412,9 @@ export const groupingLibrary = {
         id: string,
         opts: { successorId?: string } = {},
     ): Promise<{ ok: boolean; status?: string; successor_id?: string | null }> {
-        const res = await fetch(`${API_BASE}/groupings/library/${encodeURIComponent(id)}`, {
+        const res = await apiFetch(`${API_BASE}/groupings/library/${encodeURIComponent(id)}`, {
             method: "DELETE",
-            headers: authHeaders({ "Content-Type": "application/json" }),
+            headers: { "Content-Type": "application/json" },
             body: JSON.stringify({ successorId: opts.successorId ?? null }),
         });
         return (await handleResponse(res)).json();
@@ -5473,25 +5424,23 @@ export const groupingLibrary = {
         const params = new URLSearchParams();
         if (q) params.set("q", q);
         const qs = params.toString();
-        const res = await fetch(
+        const res = await apiFetch(
             `${API_BASE}/groupings/library/tags/popular${qs ? `?${qs}` : ""}`,
-            { headers: authHeaders(), signal },
+            { signal },
         );
         return (await handleResponse(res)).json();
     },
 
     async upvote(id: string): Promise<LibraryGroupingCard> {
-        const res = await fetch(`${API_BASE}/groupings/library/${encodeURIComponent(id)}/vote`, {
+        const res = await apiFetch(`${API_BASE}/groupings/library/${encodeURIComponent(id)}/vote`, {
             method: "POST",
-            headers: authHeaders(),
         });
         return (await handleResponse(res)).json();
     },
 
     async removeUpvote(id: string): Promise<LibraryGroupingCard> {
-        const res = await fetch(`${API_BASE}/groupings/library/${encodeURIComponent(id)}/vote`, {
+        const res = await apiFetch(`${API_BASE}/groupings/library/${encodeURIComponent(id)}/vote`, {
             method: "DELETE",
-            headers: authHeaders(),
         });
         return (await handleResponse(res)).json();
     },
@@ -5501,18 +5450,17 @@ export const groupingLibrary = {
         mode: "fork" | "subscribe",
         version?: number,
     ): Promise<LibraryInstallResult> {
-        const res = await fetch(`${API_BASE}/groupings/library/${encodeURIComponent(id)}/install`, {
+        const res = await apiFetch(`${API_BASE}/groupings/library/${encodeURIComponent(id)}/install`, {
             method: "POST",
-            headers: authHeaders({ "Content-Type": "application/json" }),
+            headers: { "Content-Type": "application/json" },
             body: JSON.stringify({ mode, version }),
         });
         return (await handleResponse(res)).json();
     },
 
     async uninstall(id: string): Promise<{ ok: boolean }> {
-        const res = await fetch(`${API_BASE}/groupings/library/${encodeURIComponent(id)}/install`, {
+        const res = await apiFetch(`${API_BASE}/groupings/library/${encodeURIComponent(id)}/install`, {
             method: "DELETE",
-            headers: authHeaders(),
         });
         return (await handleResponse(res)).json();
     },
@@ -5522,9 +5470,9 @@ export const groupingLibrary = {
         reason: string,
         details?: string,
     ): Promise<{ ok: boolean }> {
-        const res = await fetch(`${API_BASE}/groupings/library/${encodeURIComponent(id)}/report`, {
+        const res = await apiFetch(`${API_BASE}/groupings/library/${encodeURIComponent(id)}/report`, {
             method: "POST",
-            headers: authHeaders({ "Content-Type": "application/json" }),
+            headers: { "Content-Type": "application/json" },
             body: JSON.stringify({ reason, details }),
         });
         return (await handleResponse(res)).json();
@@ -5544,37 +5492,36 @@ export interface AdminGroupingReport {
 
 export const adminGroupingLibrary = {
     async reports(signal?: AbortSignal): Promise<{ items: AdminGroupingReport[] }> {
-        const res = await fetch(`${API_BASE}/admin/groupings/reports`, {
-            headers: authHeaders(),
+        const res = await apiFetch(`${API_BASE}/admin/groupings/reports`, {
             signal,
         });
         return (await handleResponse(res)).json();
     },
 
     async remove(id: string, reason?: string): Promise<{ ok: boolean }> {
-        const res = await fetch(`${API_BASE}/admin/groupings/${encodeURIComponent(id)}/remove`, {
+        const res = await apiFetch(`${API_BASE}/admin/groupings/${encodeURIComponent(id)}/remove`, {
             method: "POST",
-            headers: authHeaders({ "Content-Type": "application/json" }),
+            headers: { "Content-Type": "application/json" },
             body: JSON.stringify({ reason }),
         });
         return (await handleResponse(res)).json();
     },
 
     async setOfficial(id: string, official: boolean): Promise<{ ok: boolean }> {
-        const res = await fetch(`${API_BASE}/admin/groupings/${encodeURIComponent(id)}/official`, {
+        const res = await apiFetch(`${API_BASE}/admin/groupings/${encodeURIComponent(id)}/official`, {
             method: "POST",
-            headers: authHeaders({ "Content-Type": "application/json" }),
+            headers: { "Content-Type": "application/json" },
             body: JSON.stringify({ official }),
         });
         return (await handleResponse(res)).json();
     },
 
     async resolveReport(reportId: number, dismiss: boolean): Promise<{ ok: boolean }> {
-        const res = await fetch(
+        const res = await apiFetch(
             `${API_BASE}/admin/groupings/reports/${reportId}/resolve`,
             {
                 method: "POST",
-                headers: authHeaders({ "Content-Type": "application/json" }),
+                headers: { "Content-Type": "application/json" },
                 body: JSON.stringify({ dismiss }),
             },
         );

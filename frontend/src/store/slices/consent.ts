@@ -4,7 +4,10 @@ import { createSlice, type PayloadAction } from "@reduxjs/toolkit";
 import { lsRead, lsRemove, lsWrite } from "../persistence";
 import { hydrateRoot } from "../rootActions";
 
-export const CONSENT_VERSION = "1";
+// "2": analytics now include a hashed browser fingerprint (privacy policy §4).
+// Only written for record-keeping; any earlier stored decision is still
+// honoured so existing users are not re-prompted.
+export const CONSENT_VERSION = "2";
 const CONSENT_LS = "storage_consent";
 
 export type ConsentValue = "accepted" | "declined";
@@ -16,8 +19,7 @@ export interface ConsentState {
 function readConsentFromStorage(): ConsentValue | null {
     const raw = lsRead(CONSENT_LS);
     if (!raw) return null;
-    const [version, value] = raw.split(":");
-    if (version !== CONSENT_VERSION) return null;
+    const value = raw.split(":")[1];
     if (value === "accepted" || value === "declined") return value;
     return null;
 }

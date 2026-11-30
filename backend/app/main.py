@@ -22,6 +22,7 @@ from .core.database import (
 from .core import api_key_cache
 from .core import accounts_db
 from .core import process_lifecycle
+from .core.client_fingerprint_middleware import ClientFingerprintMiddleware
 from . import migrations as _migrations
 from .core import feature_flags as ff
 from .core.display_names import generate_display_name, FORBIDDEN_SUBSTRINGS
@@ -31,6 +32,7 @@ from .routes import contribute_region
 from .routes import tops_map_r2 as tops_map
 from .routes import admin
 from .routes import admin_users
+from .routes import admin_fingerprints
 from .routes import admin_feature_flags
 from .routes import admin_backups
 from .routes import public_backup_download
@@ -654,6 +656,8 @@ app.add_middleware(
     # geojson proxy so the frontend can read the upstream snapshot date.
     expose_headers=["Last-Modified"],
 )
+# Binds X-Client-FP to the request context (see core/client_fingerprint.py).
+app.add_middleware(ClientFingerprintMiddleware)
 
 
 @app.exception_handler(DatabaseUnavailable)
@@ -852,6 +856,7 @@ app.include_router(contribute.router, prefix="/api")
 app.include_router(contribute_region.router, prefix="/api")
 app.include_router(admin.router, prefix="/api")
 app.include_router(admin_users.router, prefix="/api")
+app.include_router(admin_fingerprints.router, prefix="/api")
 app.include_router(admin_feature_flags.router, prefix="/api")
 app.include_router(admin_backups.router, prefix="/api")
 app.include_router(public_backup_download.router, prefix="/api")

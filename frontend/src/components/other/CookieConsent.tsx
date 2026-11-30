@@ -65,7 +65,8 @@ export function CookieConsent({ blocking = false, onChange }: CookieConsentProps
           in, remember UI preferences such as the last-viewed map level, and cache map data so the
           app loads faster. We do not use third-party tracking, advertising, or analytics cookies
           (no Google Analytics, no pixels); we only keep a first-party usage log on our own backend
-          to run the service.
+          to run the service. That log includes a hashed browser fingerprint so we can count real
+          users more accurately.
         </p>
         <p className="text-muted-foreground">
           By clicking <strong>Accept</strong> you agree to our{" "}

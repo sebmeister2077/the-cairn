@@ -1,6 +1,7 @@
 import { useEffect, useRef } from "react";
 import { useLocation } from "react-router-dom";
-import { API_BASE, getStoredApiKey } from "@/lib/helpers/api";
+import { API_BASE } from "@/lib/helpers/api";
+import { apiFetch, peekFingerprintFor } from "@/lib/helpers/http";
 import { hasAcceptedStorage } from "@/lib/helpers/consent";
 import { describePath, type PathDescriptor } from "@/lib/helpers/pageTracking";
 
@@ -108,30 +109,26 @@ export function PageViewTracker(): null {
 async function sendBatch(entries: PathDescriptor[], useBeacon: boolean): Promise<void> {
   if (entries.length === 0) return;
   const url = `${API_BASE}/usage/page-views`;
-  const body = JSON.stringify({
-    events: entries.map((e) => (e.ref ? { path: e.template, ref: e.ref } : { path: e.template })),
-  });
-  const apiKey = getStoredApiKey();
+  const events = entries.map((e) => (e.ref ? { path: e.template, ref: e.ref } : { path: e.template }));
+  const body = JSON.stringify({ events });
 
   // Beacon is fire-and-forget and survives ``pagehide`` — ideal for the
-  // unload path, but it can't carry an ``X-API-Key`` header, so when a
-  // signed-in user navigates away their final batch goes anonymously.
-  // (Trade-off accepted: this only affects the very last batch.)
+  // unload path, but it can't carry headers, so when a signed-in user
+  // navigates away their final batch goes anonymously and the fingerprint
+  // rides in the body instead. (Trade-off accepted: only the last batch.)
   if (useBeacon && typeof navigator !== "undefined" && "sendBeacon" in navigator) {
     try {
-      const blob = new Blob([body], { type: "application/json" });
+      const fp = peekFingerprintFor();
+      const blob = new Blob([fp ? JSON.stringify({ events, fp }) : body], { type: "application/json" });
       if (navigator.sendBeacon(url, blob)) return;
     } catch {
       /* fall through to fetch */
     }
   }
 
-  await fetch(url, {
+  await apiFetch(url, {
     method: "POST",
-    headers: {
-      "Content-Type": "application/json",
-      ...(apiKey ? { "X-API-Key": apiKey } : {}),
-    },
+    headers: { "Content-Type": "application/json" },
     body,
     keepalive: true,
     credentials: "same-origin",

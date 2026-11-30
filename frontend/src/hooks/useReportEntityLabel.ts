@@ -1,18 +1,14 @@
 import { useEffect } from "react";
-import { API_BASE, getStoredApiKey } from "@/lib/helpers/api";
+import { apiFetch } from "@/lib/helpers/http";
 
 // Session-scoped guard: only report a given (template, ref) label once per
 // page load, no matter how many times the component re-renders or remounts.
 const reported = new Set<string>();
 
 async function postLabel(path: string, ref: string, label: string): Promise<void> {
-    const apiKey = getStoredApiKey();
-    await fetch(`${API_BASE}/usage/page-entity-label`, {
+    await apiFetch("/usage/page-entity-label", {
         method: "POST",
-        headers: {
-            "Content-Type": "application/json",
-            ...(apiKey ? { "X-API-Key": apiKey } : {}),
-        },
+        headers: { "Content-Type": "application/json" },
         body: JSON.stringify({ path, ref, label }),
         keepalive: true,
         credentials: "same-origin",

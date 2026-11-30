@@ -80,6 +80,7 @@ import {
   getStoredIsAdmin,
   setApiKey,
   checkAuthStatus,
+  fetchAuthStatus,
   getStoredApiKey,
   getAdminSession,
   adminWebauthnStatus,
@@ -570,6 +571,17 @@ export function AppContent() {
     },
     [isAdmin],
   );
+
+  // Refresh permission flags from the server on boot. The persisted copy is
+  // only a cache and is reset to defaults whenever storage consent isn't
+  // "accepted", which would otherwise leave admins demoted until they
+  // re-save their key.
+  useEffectWithAbort(({ signal }) => {
+    if (!getStoredApiKey()) return;
+    fetchAuthStatus(signal).then((status) => {
+      if (status && !signal.aborted) dispatch(setAuthStatusAction(status));
+    });
+  }, []);
 
   // Apply any ``?key=`` or ``?invite=`` URL parameters on first load.
   // Both flows write to localStorage immediately — the API key is treated

@@ -76,7 +76,7 @@ export function EntitiesSection(props: UsageSectionProps) {
               Ranks individual {kind === "items" ? "item" : "player"} pages by views. Names are
               reported by the page itself the first time it's opened, so a freshly-viewed entity may
               briefly show only its id. Distinct actors = signed-in API keys; distinct IPs = unique
-              hashed visitor IPs.
+              hashed visitor IPs; fingerprints = unique browsers (consented visitors only).
             </CardDescription>
           </div>
           <Tabs value={kind} onValueChange={(v) => setKind(v as EntityKind)}>
@@ -110,6 +110,7 @@ export function EntitiesSection(props: UsageSectionProps) {
                     <th className="py-2 pr-4 font-medium tabular-nums text-right">Views</th>
                     <th className="py-2 pr-4 font-medium tabular-nums text-right">Actors</th>
                     <th className="py-2 pr-4 font-medium tabular-nums text-right">IPs</th>
+                    <th className="py-2 pr-4 font-medium tabular-nums text-right">Fingerprints</th>
                     <th className="py-2 font-medium w-1/3">Share</th>
                   </tr>
                 </thead>
@@ -135,6 +136,9 @@ export function EntitiesSection(props: UsageSectionProps) {
                         </td>
                         <td className="py-2 pr-4 text-right tabular-nums">
                           {row.distinct_ips.toLocaleString()}
+                        </td>
+                        <td className="py-2 pr-4 text-right tabular-nums">
+                          {row.distinct_fps.toLocaleString()}
                         </td>
                         <td className="py-2">
                           <div className="h-2 bg-muted rounded">

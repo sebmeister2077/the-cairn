@@ -149,11 +149,13 @@ export function PromoSection(props: { from: string; to: string; granularity: Usa
               key={action}
               label={ACTION_LABELS[action]}
               value={s.count.toLocaleString()}
-              hint={
-                rate
-                  ? `${rate} · ${s.distinct_ips.toLocaleString()} distinct visitors`
-                  : `${s.distinct_ips.toLocaleString()} distinct visitors`
-              }
+              hint={[
+                rate,
+                `${s.distinct_ips.toLocaleString()} distinct visitors`,
+                `${(s.distinct_fps ?? 0).toLocaleString()} browsers`,
+              ]
+                .filter(Boolean)
+                .join(" · ")}
             />
           );
         })}

@@ -31,6 +31,7 @@ import json
 import logging
 from typing import Any, Dict, Optional
 
+from . import client_fingerprint
 from . import database as db
 
 
@@ -64,6 +65,11 @@ def _infer_category(event_type: str) -> str:
     return _CATEGORY_BY_PREFIX.get(head, "system")
 
 
+def _fp_columns(fingerprint: Optional[client_fingerprint.ClientFingerprint]):
+    fp = fingerprint or client_fingerprint.current()
+    return (fp.fp_hash, fp.fp_hw_hash) if fp else (None, None)
+
+
 def record(
     event_type: str,
     *,
@@ -71,6 +77,7 @@ def record(
     category: Optional[str] = None,
     metadata: Optional[Dict[str, Any]] = None,
     ip_hash: Optional[str] = None,
+    fingerprint: Optional[client_fingerprint.ClientFingerprint] = None,
 ) -> None:
     """Insert one row into ``usage_events``. Best-effort: never raises.
 
@@ -88,6 +95,9 @@ def record(
         Optional small JSON payload — keep it tiny.
     ip_hash:
         Optional HMAC-SHA256 IP digest (see :func:`app.auth._hash_ip`).
+    fingerprint:
+        Optional browser fingerprint. Defaults to the current request's
+        ``X-Client-FP`` (see :mod:`app.core.client_fingerprint`).
     """
     if not event_type:
         return
@@ -96,18 +106,22 @@ def record(
             return
         cat = category or _infer_category(event_type)
         actor_str = str(actor_api_key_id) if actor_api_key_id else None
+        fp_hash, fp_hw_hash = _fp_columns(fingerprint)
         with db.get_conn() as conn:
             with conn.cursor() as cur:
                 cur.execute(
                     """INSERT INTO usage_events
-                            (event_type, category, actor_api_key_id, metadata, ip_hash)
-                       VALUES (%s, %s, %s, %s, %s)""",
+                            (event_type, category, actor_api_key_id, metadata, ip_hash,
+                             fp_hash, fp_hw_hash)
+                       VALUES (%s, %s, %s, %s, %s, %s, %s)""",
                     (
                         event_type,
                         cat,
                         actor_str,
                         json.dumps(metadata) if metadata else None,
                         ip_hash,
+                        fp_hash,
+                        fp_hw_hash,
                     ),
                 )
     except Exception as exc:  # pragma: no cover — recorder must not block
@@ -119,8 +133,8 @@ def record_batch(events: list) -> int:
 
     ``events`` is a list of dicts with the same keys as :func:`record`
     (``event_type`` required; ``actor_api_key_id``, ``category``,
-    ``metadata``, ``ip_hash`` optional). Returns the number of rows that
-    were actually inserted (zero on any failure).
+    ``metadata``, ``ip_hash``, ``fingerprint`` optional). Returns the number
+    of rows that were actually inserted (zero on any failure).
     """
     if not events:
         return 0
@@ -138,6 +152,7 @@ def record_batch(events: list) -> int:
             actor = ev.get("actor_api_key_id")
             actor_str = str(actor) if actor else None
             meta = ev.get("metadata")
+            fp_hash, fp_hw_hash = _fp_columns(ev.get("fingerprint"))
             rows.append(
                 (
                     et,
@@ -145,6 +160,8 @@ def record_batch(events: list) -> int:
                     actor_str,
                     json.dumps(meta) if meta else None,
                     ev.get("ip_hash"),
+                    fp_hash,
+                    fp_hw_hash,
                 )
             )
         if not rows:
@@ -154,7 +171,8 @@ def record_batch(events: list) -> int:
                 psycopg2.extras.execute_values(
                     cur,
                     """INSERT INTO usage_events
-                            (event_type, category, actor_api_key_id, metadata, ip_hash)
+                            (event_type, category, actor_api_key_id, metadata, ip_hash,
+                             fp_hash, fp_hw_hash)
                        VALUES %s""",
                     rows,
                 )

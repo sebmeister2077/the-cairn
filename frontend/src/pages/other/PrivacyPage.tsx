@@ -2,7 +2,7 @@ import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
 import { useTranslation } from "@/lib/i18n";
 import { PrivacyPageRu } from "./PrivacyPage.ru";
 
-const LAST_UPDATED = "August 10, 2026";
+const LAST_UPDATED = "November 30, 2026";
 const CONTACT_EMAIL = "vswaypoint.jokingly672@passinbox.com";
 
 export function PrivacyPage() {
@@ -138,6 +138,30 @@ export function PrivacyPage() {
               <strong>API key</strong> &mdash; sent on every request via the{" "}
               <code className="rounded bg-muted px-1 text-xs">X-API-Key</code> header so we can
               authenticate you.
+            </li>
+            <li>
+              <strong>Browser fingerprint</strong> &mdash; your browser computes two SHA-256 digests
+              of device characteristics (graphics card and rendering output, screen size, CPU/memory
+              class, time zone, languages, installed fonts). They are kept only in memory in your
+              browser and sent in the{" "}
+              <code className="rounded bg-muted px-1 text-xs">X-Client-FP</code> header. We
+              re-hash them with a secret salt before storing them; the raw values are never stored.
+              We use them for two purposes:
+              <ul className="list-disc pl-5 mt-1 space-y-1">
+                <li>
+                  <strong>Abuse prevention</strong> (legitimate interest): always sent when you
+                  claim an API key, so we can tell when one browser keeps creating new accounts
+                  and, after manual admin review, block it from creating more.
+                </li>
+                <li>
+                  <strong>Usage analytics</strong> (only after you accept the storage notice):
+                  attached to other requests and to the usage log (section 4c) so we can estimate
+                  how many real people use the Service, rather than counting every new API key or
+                  IP address as a new person.
+                </li>
+              </ul>
+              The fingerprint can link API keys created in the same browser. It is visible only to
+              admins and is never shared with third parties.
             </li>
           </ul>
         </section>
@@ -427,6 +451,11 @@ export function PrivacyPage() {
             <li>
               IP-hash bans: kept until the configured expiry (default 365 days), then ignored. Rows
               may persist after expiry until manually purged.
+            </li>
+            <li>
+              Browser-fingerprint records (section 4): the salted fingerprint hashes linked to API
+              keys and IP hashes, per day, are retained indefinitely like the usage log; fingerprint
+              bans are kept until their expiry (default 365 days) or until lifted.
             </li>
             <li>Admin audit log: retained indefinitely for accountability.</li>
             <li>

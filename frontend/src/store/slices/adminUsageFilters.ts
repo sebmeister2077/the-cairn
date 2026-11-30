@@ -7,7 +7,7 @@
 import { createSlice, type PayloadAction } from "@reduxjs/toolkit";
 import { hydrateRoot } from "../rootActions";
 
-export type PagesSortKey = "views" | "distinct_actors" | "distinct_ips" | "path";
+export type PagesSortKey = "views" | "distinct_actors" | "distinct_ips" | "distinct_fps" | "path";
 export type SortOrder = "asc" | "desc";
 
 export type PagesFilters = {

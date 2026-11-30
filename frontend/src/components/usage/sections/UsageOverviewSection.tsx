@@ -12,6 +12,7 @@ import { StatCard } from "../StatCard";
 import { TrendToggle } from "./UsageTrendToggle";
 import { Button } from "@/components/ui/button";
 import { HeatmapGrid } from "../HeatmapGrid";
+import { IDENTITY_OPTIONS } from "../identity";
 import type { UsageSectionProps } from "@/pages/admin/AdminUsagePage";
 
 // ---------------------------------------------------------------------------
@@ -65,11 +66,22 @@ export function OverviewSection(props: UsageSectionProps) {
   if (summary.isError || !summary.data) return <ErrorMsg msg="Failed to load summary." />;
 
   const t = summary.data.totals;
+  const identity = props.identity ?? "merged";
+  const distinct = {
+    api_key: { label: "Distinct API keys", value: t.distinct_actors },
+    ip: { label: "Distinct IPs", value: t.distinct_ips },
+    fingerprint: { label: "Distinct browsers", value: t.distinct_fingerprints },
+    merged: { label: "Estimated users", value: t.estimated_users },
+  }[identity];
   return (
     <div className="space-y-4">
       <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
         <StatCard label="Total events" value={t.events} previous={t.previous_events} />
-        <StatCard label="Distinct actors" value={t.distinct_actors} />
+        <StatCard
+          label={distinct.label}
+          value={distinct.value}
+          hint={IDENTITY_OPTIONS.find((o) => o.value === identity)?.hint}
+        />
         <StatCard
           label="Avg events / day"
           value={Math.round(t.events / Math.max(1, daysBetween(props.from, props.to)))}

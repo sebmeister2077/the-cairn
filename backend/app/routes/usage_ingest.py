@@ -23,7 +23,7 @@ from typing import Any, Optional, Tuple
 from fastapi import APIRouter, Header, HTTPException, Request, Response
 
 from ..auth import _get_client_ip, _hash_ip, resolve_key_id
-from ..core import database as db, usage_events
+from ..core import client_fingerprint, database as db, usage_events
 from ..rate_limiter import check_scoped_rate_limit
 
 
@@ -98,6 +98,24 @@ _LAYER_SETTING_KEY_RE = re.compile(r"^[A-Za-z0-9_]{1,32}$")
 _LAYER_EVENTS_BATCH_MAX_EVENTS = 60
 _LAYER_EVENTS_MAX_PER_WINDOW = 20
 _LAYER_EVENTS_WINDOW_SECONDS = 60
+
+
+def _body_fingerprint(payload: object, ip_hash: str):
+    """Fingerprint for beacon posts, which can't carry ``X-Client-FP``.
+
+    The header (already bound by the middleware) wins; otherwise accept an
+    ``fp`` field in the JSON body and count it as a sighting too.
+    """
+    header_fp = client_fingerprint.current()
+    if header_fp is not None:
+        return header_fp
+    raw = payload.get("fp") if isinstance(payload, dict) else None
+    fp = client_fingerprint.parse(raw) if isinstance(raw, str) else None
+    if fp is not None:
+        due = client_fingerprint.note_sighting(fp, None, ip_hash)
+        if due is not None:
+            client_fingerprint.persist_sighting(*due)
+    return fp
 
 
 def _validate_layer_id(raw: object) -> Optional[str]:
@@ -313,6 +331,10 @@ async def record_page_views(
     if not rows:
         raise HTTPException(status_code=400, detail="no valid events in batch")
 
+    fp = _body_fingerprint(payload, ip_hash)
+    if fp is not None:
+        for row in rows:
+            row["fingerprint"] = fp
     usage_events.record_batch(rows)
 
 
@@ -400,6 +422,10 @@ async def record_map_layer_events(
     if not rows:
         raise HTTPException(status_code=400, detail="no valid events in batch")
 
+    fp = _body_fingerprint(payload, ip_hash)
+    if fp is not None:
+        for row in rows:
+            row["fingerprint"] = fp
     usage_events.record_batch(rows)
 
 

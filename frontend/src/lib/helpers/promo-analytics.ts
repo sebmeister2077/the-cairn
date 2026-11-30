@@ -1,4 +1,4 @@
-import { API_BASE, getStoredApiKey } from "@/lib/helpers/api";
+import { apiFetch } from "@/lib/helpers/http";
 import { hasAcceptedStorage } from "@/lib/helpers/consent";
 
 export type PromoAction =
@@ -23,18 +23,14 @@ export function recordPromoEvent(
     opts?: { afterDetails?: boolean },
 ): void {
     if (!hasAcceptedStorage()) return;
-    const apiKey = getStoredApiKey();
     const body: Record<string, unknown> = { promo_id: promoId, action };
     if (action === "dismiss" && typeof opts?.afterDetails === "boolean") {
         body.after_details = opts.afterDetails;
     }
     try {
-        void fetch(`${API_BASE}/usage/promo-event`, {
+        void apiFetch("/usage/promo-event", {
             method: "POST",
-            headers: {
-                "Content-Type": "application/json",
-                ...(apiKey ? { "X-API-Key": apiKey } : {}),
-            },
+            headers: { "Content-Type": "application/json" },
             body: JSON.stringify(body),
             keepalive: true,
             credentials: "same-origin",

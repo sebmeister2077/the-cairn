@@ -17,6 +17,7 @@
  */
 
 import { API_BASE, getStoredApiKey } from "@/lib/helpers/api";
+import { apiFetch, peekFingerprintFor } from "@/lib/helpers/http";
 import { hasAcceptedStorage } from "@/lib/helpers/consent";
 
 export type LayerId =
@@ -290,11 +291,13 @@ export async function flush(useBeacon = false): Promise<void> {
 
     const url = `${API_BASE}/usage/map-layer-events`;
     const body = JSON.stringify({ events: queue });
-    const apiKey = getStoredApiKey();
 
     if (useBeacon && typeof navigator !== "undefined" && "sendBeacon" in navigator) {
         try {
-            const blob = new Blob([body], { type: "application/json" });
+            // Beacons can't carry headers, so the fingerprint rides in the body.
+            const fp = peekFingerprintFor();
+            const beaconBody = fp ? JSON.stringify({ events: queue, fp }) : body;
+            const blob = new Blob([beaconBody], { type: "application/json" });
             if (navigator.sendBeacon(url, blob)) return;
         } catch {
             /* fall through to fetch */
@@ -302,12 +305,9 @@ export async function flush(useBeacon = false): Promise<void> {
     }
 
     try {
-        await fetch(url, {
+        await apiFetch(url, {
             method: "POST",
-            headers: {
-                "Content-Type": "application/json",
-                ...(apiKey ? { "X-API-Key": apiKey } : {}),
-            },
+            headers: { "Content-Type": "application/json" },
             body,
             keepalive: true,
             credentials: "same-origin",
