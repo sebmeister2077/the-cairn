@@ -3,6 +3,7 @@ import { useQuery } from "@tanstack/react-query";
 import { Loader2 } from "lucide-react";
 
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card";
+import { AnimatedHeight } from "@/components/usage/AnimatedHeight";
 import { CategoryBarChart } from "@/components/usage/CategoryBarChart";
 import { StatCard } from "@/components/usage/StatCard";
 import { TimeSeriesChart } from "@/components/usage/TimeSeriesChart";
@@ -231,51 +232,53 @@ export function UsageSiteSearchSection({ from, to, granularity }: UsageSectionPr
                 The values people pick for each condition (top 15 per setting). &ldquo;any&rdquo; = bound left open.
               </CardDescription>
             </CardHeader>
-            <CardContent className="space-y-4">
-              {data.kinds.length === 0 ? (
-                <div className="py-6 text-center text-sm text-muted-foreground">No searches in this window.</div>
-              ) : (
-                <>
-                  <div className="flex flex-wrap gap-1.5">
-                    {data.kinds.map((k) => (
-                      <button
-                        key={k.kind}
-                        type="button"
-                        onClick={() => setPickedKind(k.kind)}
-                        className={cn(
-                          "cursor-pointer rounded-full border px-2.5 py-0.5 text-xs hover:bg-muted",
-                          selectedKind === k.kind && "border-primary bg-primary text-primary-foreground hover:bg-primary/90",
-                        )}
-                      >
-                        {kindLabel(k.kind)} · {k.searches.toLocaleString()}
-                      </button>
-                    ))}
-                  </div>
-                  {selectedKind && data.params[selectedKind] ? (
-                    <div className="grid gap-4 md:grid-cols-2">
-                      {Object.entries(data.params[selectedKind]).map(([param, values]) => (
-                        <div key={param}>
-                          <div className="mb-1 text-xs font-medium uppercase tracking-wide text-muted-foreground">
-                            {PARAM_LABELS[param] ?? param}
-                          </div>
-                          <CategoryBarChart
-                            horizontal
-                            labelWidth={110}
-                            data={values.map((v) => ({
-                              value: fmtParamValue(selectedKind, param, v.value),
-                              searches: v.searches,
-                            }))}
-                            categoryKey="value"
-                            series={[{ key: "searches", label: "Searches", color: COLORS.primary }]}
-                          />
-                        </div>
+            <CardContent>
+              <AnimatedHeight>
+                {data.kinds.length === 0 ? (
+                  <div className="py-6 text-center text-sm text-muted-foreground">No searches in this window.</div>
+                ) : (
+                  <div className="space-y-4">
+                    <div className="flex flex-wrap gap-1.5">
+                      {data.kinds.map((k) => (
+                        <button
+                          key={k.kind}
+                          type="button"
+                          onClick={() => setPickedKind(k.kind)}
+                          className={cn(
+                            "cursor-pointer rounded-full border px-2.5 py-0.5 text-xs hover:bg-muted",
+                            selectedKind === k.kind && "border-primary bg-primary text-primary-foreground hover:bg-primary/90",
+                          )}
+                        >
+                          {kindLabel(k.kind)} · {k.searches.toLocaleString()}
+                        </button>
                       ))}
                     </div>
-                  ) : (
-                    <div className="text-sm text-muted-foreground">This condition has no settings.</div>
-                  )}
-                </>
-              )}
+                    {selectedKind && data.params[selectedKind] ? (
+                      <div className="grid gap-4 md:grid-cols-2">
+                        {Object.entries(data.params[selectedKind]).map(([param, values]) => (
+                          <div key={param}>
+                            <div className="mb-1 text-xs font-medium uppercase tracking-wide text-muted-foreground">
+                              {PARAM_LABELS[param] ?? param}
+                            </div>
+                            <CategoryBarChart
+                              horizontal
+                              labelWidth={110}
+                              data={values.map((v) => ({
+                                value: fmtParamValue(selectedKind, param, v.value),
+                                searches: v.searches,
+                              }))}
+                              categoryKey="value"
+                              series={[{ key: "searches", label: "Searches", color: COLORS.primary }]}
+                            />
+                          </div>
+                        ))}
+                      </div>
+                    ) : (
+                      <div className="text-sm text-muted-foreground">This condition has no settings.</div>
+                    )}
+                  </div>
+                )}
+              </AnimatedHeight>
             </CardContent>
           </Card>
 
