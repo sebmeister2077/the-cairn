@@ -1101,6 +1101,9 @@ const ru = {
             many: "Скопировать {count} команд /waypoint",
             other: "Скопировать {count} команды /waypoint",
         },
+        downloadMacro: "Макрос",
+        downloadMacroTitle:
+            "Скачать файл макроса Vintage Story (.json) с этими командами. Поместите его в VintagestoryData/Macros.",
         showLabelPlaceholders: "Показать доступные плейсхолдеры для подписи",
         usedTlsOnlyNotice:
             "Зеленым подсвечены только транслокаторы, которые использует этот маршрут. Все остальные TL остаются в своих обычных цветах.",

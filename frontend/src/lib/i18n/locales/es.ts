@@ -1065,6 +1065,8 @@ const es = {
             "many": "Copiar {count} comandos /waypoint",
             "other": "Copiar {count} comandos /waypoint"
         },
+        "downloadMacro": "Macro",
+        "downloadMacroTitle": "Descargar un archivo de macro de Vintage Story (.json) con estos comandos. Colócalo en VintagestoryData/Macros.",
         "showLabelPlaceholders": "Mostrar marcadores de posición de etiqueta disponibles",
         "usedTlsOnlyNotice": "Solo los translocadores usados por esta ruta están resaltados en verde. Todos los demás TL permanecen con sus colores normales.",
         "analyticsInfo": "Guardar envía solo esta ruta (puntos finales, saltos TL, tiempo de viaje) a los mantenedores del mapa para que prioricen trabajos de túneles, señalización y atajos. No se envía información personal.",

@@ -1320,6 +1320,9 @@ export const en = {
             many: "Copy {count} /waypoint commands",
             other: "Copy {count} /waypoint commands",
         },
+        downloadMacro: "Macro",
+        downloadMacroTitle:
+            "Download a Vintage Story macro file (.json) with these commands. Place it in VintagestoryData/Macros.",
         showLabelPlaceholders: "Show available label placeholders",
         usedTlsOnlyNotice:
             "Only the translocators used by this route are highlighted in green. All other TLs stay in their normal colours.",

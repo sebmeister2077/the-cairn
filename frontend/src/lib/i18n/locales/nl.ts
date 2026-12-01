@@ -1118,6 +1118,9 @@ const nl = {
             many: "Kopieer {count} /waypoint‑opdrachten",
             other: "Kopieer {count} /waypoint‑opdrachten",
         },
+        downloadMacro: "Macro",
+        downloadMacroTitle:
+            "Download een Vintage Story‑macrobestand (.json) met deze opdrachten. Plaats het in VintagestoryData/Macros.",
         showLabelPlaceholders: "Beschikbare label‑placeholders tonen",
         usedTlsOnlyNotice:
             "Alleen de translocators die door deze route worden gebruikt, zijn groen gemarkeerd. Alle andere TL's behouden hun normale kleuren.",

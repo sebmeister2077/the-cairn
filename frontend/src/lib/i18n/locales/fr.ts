@@ -1065,6 +1065,8 @@ const fr = {
             "many": "Copier {count} commandes /waypoint",
             "other": "Copier {count} commandes /waypoint"
         },
+        "downloadMacro": "Macro",
+        "downloadMacroTitle": "Télécharger un fichier macro Vintage Story (.json) avec ces commandes. Placez-le dans VintagestoryData/Macros.",
         "showLabelPlaceholders": "Afficher les espaces réservés d'étiquette disponibles",
         "usedTlsOnlyNotice": "Seuls les translocateurs utilisés par cet itinéraire sont mis en évidence en vert. Tous les autres TL restent dans leurs couleurs normales.",
         "analyticsInfo": "L'enregistrement envoie uniquement cet itinéraire (points d'extrémité, sauts TL, temps de déplacement) aux mainteneurs de la carte afin qu'ils puissent prioriser les travaux de tunnel, la signalisation et les raccourcis. Aucune donnée personnelle n'est transmise.",

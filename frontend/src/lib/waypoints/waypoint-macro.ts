@@ -20,7 +20,7 @@
 /** A waypoint as understood by the macro generator. Coordinates are in the
  *  in-game convention (+Z = north), matching what the player types and sees
  *  in chat. */
-export interface WaypointRecord {
+export type WaypointRecord = {
     /** In-game waypoint id (0-based). Present for chat-log uploads; absent for
      *  geojson imports where we only know the position. */
     id?: number;
@@ -39,7 +39,7 @@ export interface WaypointRecord {
 }
 
 /** The `KeyCombination` block of a macro. We leave it unbound by default. */
-export interface MacroKeyCombination {
+export type MacroKeyCombination = {
     KeyCode: number | null;
     SecondKeyCode: number | null;
     Ctrl: boolean;
@@ -49,7 +49,7 @@ export interface MacroKeyCombination {
 }
 
 /** The serialised macro file. */
-export interface MacroFile {
+export type MacroFile = {
     Index: number;
     Code: string;
     Name: string;
@@ -58,12 +58,12 @@ export interface MacroFile {
 }
 
 /** User-editable macro metadata used to assemble the file + filename. */
-export interface MacroMeta {
+export type MacroMeta = {
     /** Numeric file index — used in both the JSON `Index` and the filename. */
     index: number;
     /** Macro display name. Also used as the `Code`. */
     name: string;
-}
+};
 
 export const DEFAULT_KEY_COMBINATION: MacroKeyCombination = {
     KeyCode: null,

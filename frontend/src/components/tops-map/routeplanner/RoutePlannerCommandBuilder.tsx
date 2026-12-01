@@ -1,4 +1,4 @@
-import { Check, Copy, Info, MapPin } from "lucide-react";
+import { Check, Copy, Download, Info, MapPin } from "lucide-react";
 
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
@@ -16,6 +16,7 @@ import { useEffect, useState } from "react";
 import type { RouteResult } from "@/lib/routing/tl-routing";
 import { renderTemplate, routeWaypointChain } from "@/lib/routing/route-waypoints";
 import { copyTextToClipboard } from "@/lib/component-helpers/copyToClipboard";
+import { downloadMacro } from "@/lib/waypoints/waypoint-macro";
 
 // Curated palette of CSS colour names that VS's /waypoint command renders
 // nicely on the in-game map. Hex inputs also work in-game, but a fixed
@@ -40,10 +41,12 @@ const LS_COLOR_KEY = "routePlanner.waypointColor";
 
 export const DEFAULT_LABEL_TEMPLATE = "Route {i}/{n} ({linked_x},{linked_y},{linked_z})";
 
-/** Build the multi-line `/waypoint addati` payload the user copies. */
-function buildRouteWaypointCommands(route: RouteResult, color: string, template: string): string {
+const ROUTE_MACRO_META = { index: 5, name: "Route" } as const;
+
+/** Build the `/waypoint addati` commands for the route, one per waypoint. */
+function buildRouteWaypointCommands(route: RouteResult, color: string, template: string): string[] {
   const chain = routeWaypointChain(route);
-  if (chain.length === 0) return "";
+  if (chain.length === 0) return [];
   const dest = chain[chain.length - 1];
   const start = chain[0];
   const lines: string[] = [];
@@ -72,7 +75,7 @@ function buildRouteWaypointCommands(route: RouteResult, color: string, template:
       }).trim() || `Route ${i + 1}/${chain.length}`;
     lines.push(`/waypoint addati spiral ${p.x} ${p.y} ${p.z} false ${color} ${label}`);
   }
-  return lines.join("\n");
+  return lines;
 }
 
 export function RoutePlannerCommandBuilder({
@@ -109,14 +112,21 @@ export function RoutePlannerCommandBuilder({
 
   async function handleCopyWaypointCommands() {
     if (!primary) return;
-    const text = buildRouteWaypointCommands(primary, waypointColor, labelTemplate);
-    if (!text) return;
+    const commands = buildRouteWaypointCommands(primary, waypointColor, labelTemplate);
+    if (commands.length === 0) return;
     try {
-      await copyTextToClipboard(text);
+      await copyTextToClipboard(commands.join("\n"));
       setWaypointCopied(true);
     } catch {
       /* clipboard blocked — silently ignore, matches sibling components */
     }
+  }
+
+  function handleDownloadMacro() {
+    if (!primary) return;
+    const commands = buildRouteWaypointCommands(primary, waypointColor, labelTemplate);
+    if (commands.length === 0) return;
+    downloadMacro(ROUTE_MACRO_META, commands);
   }
 
   return (
@@ -192,6 +202,17 @@ export function RoutePlannerCommandBuilder({
               {t("routePlanner.copyCommands", { count: waypointCount })}
             </>
           )}
+        </Button>
+        <Button
+          size="sm"
+          variant="outline"
+          className="gap-1.5"
+          title={t("routePlanner.downloadMacroTitle")}
+          aria-label={t("routePlanner.downloadMacroTitle")}
+          onClick={handleDownloadMacro}
+        >
+          <Download className="h-3.5 w-3.5" />
+          {t("routePlanner.downloadMacro")}
         </Button>
         <Button
           size="icon-sm"
