@@ -106,6 +106,16 @@ def _add_version_policy(payload: dict, platform: Optional[str]) -> None:
     if update_msg:
         payload["update_message"] = update_msg
 
+    # Highest game version the team has cleared VSProxy for. Clients compare
+    # their installed game + the TOPS server version against it and prompt
+    # Continue/Abort above it. Absent = gate off.
+    cleared_game = stored.get("cleared_game_version")
+    if cleared_game:
+        payload["cleared_game_version"] = cleared_game
+        uncleared_msg = stored.get("uncleared_version_message")
+        if uncleared_msg:
+            payload["uncleared_version_message"] = uncleared_msg
+
     # latest_version + update_url are auto-derived from the current published
     # build for this platform, so publishing a new build both bumps the update
     # prompt and keeps the download URL valid with no extra admin step.

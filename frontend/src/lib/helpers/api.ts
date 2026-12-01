@@ -2392,6 +2392,9 @@ export interface ProgramVersionGate {
     min_supported_version: string;
     blocked_message: string;
     update_message: string;
+    /** Highest VS game version cleared as safe; blank = clearance prompt off. */
+    cleared_game_version: string;
+    uncleared_version_message: string;
     latest: Record<
         string,
         {
@@ -2465,6 +2468,8 @@ export async function adminSetProgramVersionGate(data: {
     min_supported_version?: string | null;
     blocked_message?: string | null;
     update_message?: string | null;
+    cleared_game_version?: string | null;
+    uncleared_version_message?: string | null;
 }): Promise<ProgramVersionGate> {
     const res = await apiFetch(`${API_BASE}/admin/program-downloads/version-gate`, {
         method: "PUT",

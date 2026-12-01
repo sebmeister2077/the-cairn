@@ -21,6 +21,7 @@ key field for tracking *who* a link was handed to.
 from __future__ import annotations
 
 import logging
+import re
 import secrets
 from datetime import datetime, timezone
 from typing import Optional
@@ -51,7 +52,15 @@ _MAX_BUILD_BYTES = 300 * 1024 * 1024
 # the publish script and the VSProxy client report.
 _ALLOWED_PLATFORMS = ("win-x64", "linux-x64")
 # Editable version-gate keys held in the program_settings table.
-_GATE_KEYS = ("min_supported_version", "blocked_message", "update_message")
+_GATE_KEYS = (
+    "min_supported_version",
+    "blocked_message",
+    "update_message",
+    "cleared_game_version",
+    "uncleared_version_message",
+)
+# Vintage Story game version, e.g. "1.22.7" or "1.23.0-rc.1".
+_GAME_VERSION_RE = re.compile(r"^\d+(\.\d+){1,3}(-[0-9A-Za-z.]+)?$")
 
 
 def _default_filename(platform: str) -> str:
@@ -275,6 +284,10 @@ class VersionGateBody(BaseModel):
     min_supported_version: Optional[str] = Field(None, max_length=64)
     blocked_message: Optional[str] = Field(None, max_length=500)
     update_message: Optional[str] = Field(None, max_length=500)
+    # Highest Vintage Story game version (installed client and TOPS server) the
+    # team has verified VSProxy is safe on. Clients prompt Continue/Abort above it.
+    cleared_game_version: Optional[str] = Field(None, max_length=64)
+    uncleared_version_message: Optional[str] = Field(None, max_length=500)
 
 
 def _serialize_gate(request: Request) -> dict:
@@ -284,6 +297,8 @@ def _serialize_gate(request: Request) -> dict:
         "min_supported_version": stored.get("min_supported_version") or "",
         "blocked_message": stored.get("blocked_message") or "",
         "update_message": stored.get("update_message") or "",
+        "cleared_game_version": stored.get("cleared_game_version") or "",
+        "uncleared_version_message": stored.get("uncleared_version_message") or "",
         # Read-only, auto-derived from the latest published build per platform.
         "latest": {
             p: (
@@ -310,19 +325,22 @@ async def get_version_gate(request: Request, _admin: str = Depends(require_admin
 async def set_version_gate(
     body: VersionGateBody, request: Request, admin_key: str = Depends(require_admin)
 ):
-    db.set_program_settings(
-        {
-            "min_supported_version": body.min_supported_version,
-            "blocked_message": body.blocked_message,
-            "update_message": body.update_message,
-        },
-        updated_by=admin_key,
-    )
+    cleared = (body.cleared_game_version or "").strip()
+    if cleared and not _GAME_VERSION_RE.match(cleared):
+        raise HTTPException(status_code=400, detail="invalid_cleared_game_version")
+    # Only keys present in the request are written (blank clears), so an older
+    # admin UI that doesn't know a field can't wipe it.
+    values = {k: getattr(body, k) for k in _GATE_KEYS if k in body.model_fields_set}
+    db.set_program_settings(values, updated_by=admin_key)
     accounts_db.audit_log(
         admin_key,
         "program.set_version_gate",
         target="version-gate",
-        metadata={"min_supported_version": (body.min_supported_version or "").strip()},
+        metadata={
+            k: (values[k] or "").strip()
+            for k in ("min_supported_version", "cleared_game_version")
+            if k in values
+        },
     )
     return _serialize_gate(request)
 

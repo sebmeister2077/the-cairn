@@ -234,11 +234,15 @@ function VersionGateCard() {
   const [minVersion, setMinVersion] = useState<string | null>(null);
   const [blockedMessage, setBlockedMessage] = useState<string | null>(null);
   const [updateMessage, setUpdateMessage] = useState<string | null>(null);
+  const [clearedVersion, setClearedVersion] = useState<string | null>(null);
+  const [unclearedMessage, setUnclearedMessage] = useState<string | null>(null);
 
   const data = gate.data;
   const minV = minVersion ?? data?.min_supported_version ?? "";
   const blockedM = blockedMessage ?? data?.blocked_message ?? "";
   const updateM = updateMessage ?? data?.update_message ?? "";
+  const clearedV = clearedVersion ?? data?.cleared_game_version ?? "";
+  const unclearedM = unclearedMessage ?? data?.uncleared_version_message ?? "";
 
   const saveMut = useMutation({
     mutationFn: () =>
@@ -246,12 +250,16 @@ function VersionGateCard() {
         min_supported_version: minV.trim() || null,
         blocked_message: blockedM.trim() || null,
         update_message: updateM.trim() || null,
+        cleared_game_version: clearedV.trim() || null,
+        uncleared_version_message: unclearedM.trim() || null,
       }),
     onSuccess: (fresh) => {
       queryClient.setQueryData(["admin-program-version-gate"], fresh);
       setMinVersion(null);
       setBlockedMessage(null);
       setUpdateMessage(null);
+      setClearedVersion(null);
+      setUnclearedMessage(null);
     },
   });
 
@@ -267,7 +275,8 @@ function VersionGateCard() {
         <CardDescription>
           Block outdated clients and message users without touching their licenses. Clients strictly
           below the minimum version refuse to start; the update prompt and download URL are derived
-          automatically from the latest published build per platform.
+          automatically from the latest published build per platform. The cleared game version
+          tells clients which Vintage Story updates have been verified safe.
         </CardDescription>
       </CardHeader>
       <CardContent className="space-y-3">
@@ -308,6 +317,33 @@ function VersionGateCard() {
                 value={updateM}
                 onChange={(e) => setUpdateMessage(e.target.value)}
                 placeholder="Optional note shown when an update is offered."
+              />
+            </div>
+
+            <Separator />
+
+            <div className="space-y-1">
+              <Label htmlFor="gate-cleared">Highest cleared game version</Label>
+              <Input
+                id="gate-cleared"
+                value={clearedV}
+                onChange={(e) => setClearedVersion(e.target.value)}
+                placeholder="e.g. 1.22.7 (blank = no clearance check)"
+              />
+              <p className="text-xs text-muted-foreground">
+                The newest Vintage Story version (installed game and TOPS server) verified safe to
+                use VSProxy on. Clients stay silent at or below it; above it they ask the user to
+                continue or abort.
+              </p>
+            </div>
+            <div className="space-y-1">
+              <Label htmlFor="gate-uncleared">Uncleared version message</Label>
+              <textarea
+                id="gate-uncleared"
+                className={textareaClass}
+                value={unclearedM}
+                onChange={(e) => setUnclearedMessage(e.target.value)}
+                placeholder="Optional note shown with the continue/abort prompt, e.g. “We're still testing 1.23 — wait a day or two.”"
               />
             </div>
 
