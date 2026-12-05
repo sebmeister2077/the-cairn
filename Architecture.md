@@ -316,9 +316,15 @@ under `backups/`:
 - **Combined map `.db`** — `globalservermap.db`
 - **Landmarks** and **translocators** — GeoJSON, fixed weekly cadence
 - **Traders**, **map-feature traders**, **elk-walkable roads**, **rapids**, and
-  **TOPS translocators** — per-category cadence (`weekly` / `biweekly` /
+  **TOPS WebCartographer exports** (translocators + landmarks, both on the
+  `tops_translocators` cadence) — per-category cadence (`weekly` / `biweekly` /
   `monthly` / `disabled`), stored under the `category_backup_schedule`
   app-setting
+
+The TOPS export snapshots double as a client-side fallback: the frontend
+remembers the newest keys from `GET /api/webcartographer/backups/latest`
+(refreshed at most monthly) and loads them from the public bucket when the
+`/api/webcartographer/geojson` proxy or the upstream host fails.
 
 Capabilities: scheduled (ISO-week) + manual snapshots via R2 server-side copy;
 configurable retention (`BACKUP_KEEP_SCHEDULED` / `BACKUP_KEEP_MANUAL`);

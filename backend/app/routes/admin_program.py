@@ -288,6 +288,14 @@ class VersionGateBody(BaseModel):
     # team has verified VSProxy is safe on. Clients prompt Continue/Abort above it.
     cleared_game_version: Optional[str] = Field(None, max_length=64)
     uncleared_version_message: Optional[str] = Field(None, max_length=500)
+    # Master switch for the clearance check; off keeps the cleared version stored
+    # but stops signing it into license tokens, so clients skip the check.
+    game_version_check_enabled: Optional[bool] = None
+
+
+def game_version_check_enabled(stored: dict) -> bool:
+    """Clearance check switch from program_settings; unset means enabled."""
+    return (stored.get("game_version_check_enabled") or "").strip().lower() != "false"
 
 
 def _serialize_gate(request: Request) -> dict:
@@ -299,6 +307,7 @@ def _serialize_gate(request: Request) -> dict:
         "update_message": stored.get("update_message") or "",
         "cleared_game_version": stored.get("cleared_game_version") or "",
         "uncleared_version_message": stored.get("uncleared_version_message") or "",
+        "game_version_check_enabled": game_version_check_enabled(stored),
         # Read-only, auto-derived from the latest published build per platform.
         "latest": {
             p: (
@@ -331,6 +340,10 @@ async def set_version_gate(
     # Only keys present in the request are written (blank clears), so an older
     # admin UI that doesn't know a field can't wipe it.
     values = {k: getattr(body, k) for k in _GATE_KEYS if k in body.model_fields_set}
+    if body.game_version_check_enabled is not None:
+        values["game_version_check_enabled"] = (
+            "true" if body.game_version_check_enabled else "false"
+        )
     db.set_program_settings(values, updated_by=admin_key)
     accounts_db.audit_log(
         admin_key,
@@ -338,7 +351,11 @@ async def set_version_gate(
         target="version-gate",
         metadata={
             k: (values[k] or "").strip()
-            for k in ("min_supported_version", "cleared_game_version")
+            for k in (
+                "min_supported_version",
+                "cleared_game_version",
+                "game_version_check_enabled",
+            )
             if k in values
         },
     )

@@ -714,9 +714,24 @@ export function TOPSMapViewPage() {
       if (err instanceof WebCartographerOverlayError && err.status >= 500) {
         return err.status;
       }
+      // Overlays were rescued by an R2 snapshot, but the upstream host itself
+      // is failing — its tiles are likely down too, so still offer the switch.
+      const backupStatus = q.data?.backup?.upstreamStatus;
+      if (backupStatus != null && backupStatus >= 500) return backupStatus;
     }
     return null;
   }, [mapSource, wcTranslocatorsQuery, wcLandmarksQuery]);
+  // Oldest snapshot timestamp among overlays currently served from an R2
+  // backup (`undefined` = all live).
+  const wcBackupTakenAt = useMemo<string | null | undefined>(() => {
+    const takenAts = [wcTranslocatorsQuery, wcLandmarksQuery]
+      .map((q) => q.data?.backup)
+      .filter((b): b is NonNullable<typeof b> => b != null)
+      .map((b) => b.takenAt);
+    if (takenAts.length === 0) return undefined;
+    const known = takenAts.filter((t): t is string => t != null).sort();
+    return known[0] ?? null;
+  }, [wcTranslocatorsQuery, wcLandmarksQuery]);
   // Live reachability of the active map source for the header status chip.
   // Prioritise a hard error (e.g. a proxied 502) so we never falsely claim
   // "Connected"; otherwise show "Connected" only once both overlay fetches
@@ -724,9 +739,11 @@ export function TOPSMapViewPage() {
   const wcConnectionStatus = useMemo<MapSourceConnection>(() => {
     const queries = [wcTranslocatorsQuery, wcLandmarksQuery];
     if (queries.some((q) => q.isError)) return "down";
-    if (queries.every((q) => q.isSuccess)) return "connected";
+    if (queries.every((q) => q.isSuccess)) {
+      return wcBackupTakenAt !== undefined ? "backup" : "connected";
+    }
     return "connecting";
-  }, [wcTranslocatorsQuery, wcLandmarksQuery]);
+  }, [wcTranslocatorsQuery, wcLandmarksQuery, wcBackupTakenAt]);
   useEffect(() => {
     if (wcUpstreamStatus == null) {
       setWcDownOpen(false);
@@ -2136,7 +2153,11 @@ export function TOPSMapViewPage() {
       <CardContent className={isFullscreen ? "absolute inset-0 p-0" : "grid grid-cols-1 gap-4"}>
         {!isFullscreen && (
           <>
-            <MapSourceStatus status={wcConnectionStatus} statusCode={wcUpstreamStatus} />
+            <MapSourceStatus
+              status={wcConnectionStatus}
+              statusCode={wcUpstreamStatus}
+              backupTakenAt={wcBackupTakenAt ?? null}
+            />
             <div className="flex flex-wrap items-center gap-x-3 gap-y-2 rounded-lg border bg-muted/30 p-2">
               {loading && !usingWebCartographer && (
                 <Button disabled>

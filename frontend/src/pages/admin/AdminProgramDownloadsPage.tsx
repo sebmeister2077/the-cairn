@@ -236,6 +236,7 @@ function VersionGateCard() {
   const [updateMessage, setUpdateMessage] = useState<string | null>(null);
   const [clearedVersion, setClearedVersion] = useState<string | null>(null);
   const [unclearedMessage, setUnclearedMessage] = useState<string | null>(null);
+  const [checkEnabled, setCheckEnabled] = useState<boolean | null>(null);
 
   const data = gate.data;
   const minV = minVersion ?? data?.min_supported_version ?? "";
@@ -243,6 +244,7 @@ function VersionGateCard() {
   const updateM = updateMessage ?? data?.update_message ?? "";
   const clearedV = clearedVersion ?? data?.cleared_game_version ?? "";
   const unclearedM = unclearedMessage ?? data?.uncleared_version_message ?? "";
+  const checkOn = checkEnabled ?? data?.game_version_check_enabled ?? true;
 
   const saveMut = useMutation({
     mutationFn: () =>
@@ -252,6 +254,7 @@ function VersionGateCard() {
         update_message: updateM.trim() || null,
         cleared_game_version: clearedV.trim() || null,
         uncleared_version_message: unclearedM.trim() || null,
+        game_version_check_enabled: checkOn,
       }),
     onSuccess: (fresh) => {
       queryClient.setQueryData(["admin-program-version-gate"], fresh);
@@ -260,6 +263,7 @@ function VersionGateCard() {
       setUpdateMessage(null);
       setClearedVersion(null);
       setUnclearedMessage(null);
+      setCheckEnabled(null);
     },
   });
 
@@ -321,6 +325,21 @@ function VersionGateCard() {
             </div>
 
             <Separator />
+
+            <div className="flex items-start justify-between gap-3">
+              <div className="space-y-1">
+                <Label htmlFor="gate-check-enabled">Game version clearance check</Label>
+                <p className="text-xs text-muted-foreground">
+                  When off, clients skip the check entirely: no prompt and no blocked joins. The
+                  cleared version below is kept for when you turn it back on.
+                </p>
+              </div>
+              <Switch
+                id="gate-check-enabled"
+                checked={checkOn}
+                onCheckedChange={setCheckEnabled}
+              />
+            </div>
 
             <div className="space-y-1">
               <Label htmlFor="gate-cleared">Highest cleared game version</Label>

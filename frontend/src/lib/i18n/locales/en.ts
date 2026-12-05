@@ -1458,6 +1458,10 @@ export const en = {
         mapSourceConnected: "Connected",
         mapSourceConnecting: "Connecting…",
         mapSourceDown: "Unavailable",
+        mapSourceBackup: "Backup from {date}",
+        mapSourceBackupUnknownDate: "Using backup",
+        mapSourceBackupTitle:
+            "The live map data couldn't be loaded, so translocators and landmarks come from a Cairn backup snapshot. Recently added ones may be missing.",
         mapSettings: "Map settings",
         changeMapSource: "Change map source",
         readingGlobalServerMap: "Reading global server map...",

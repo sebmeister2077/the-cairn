@@ -22,20 +22,39 @@
 // in the persisted query cache for ~3 months and always refetch on mount.
 // If the upstream `Last-Modified` hasn't advanced the payload is identical
 // anyway; if it has, the cache is transparently replaced.
+//
+// Fallback: for the official TOPS host, a failed proxy fetch (backend
+// unreachable or upstream 5xx) falls back to the newest R2 snapshot of the
+// export (see `wc-geojson-backup.ts`). The payload's `backup` field is set
+// so the page can tell the user they're looking at a snapshot.
 
 import { useQuery, useQueryClient, type UseQueryResult } from "@tanstack/react-query";
 import type { WorldLineSegment, WorldPointMarker } from "@/components/tops-map-viewer/MapViewer";
 import { apiFetch } from "@/lib/helpers/http";
 import { normaliseBaseUrl } from "@/lib/tops-map-view/wc-tiles";
+import {
+    fetchWCGeojsonBackup,
+    hasWCGeojsonBackup,
+    refreshWCGeojsonBackupIndex,
+} from "@/lib/tops-map-view/wc-geojson-backup";
 import { parseLandmarks, parseTranslocators } from "./useOverlayData";
 
 const THREE_MONTHS_MS = 90 * 24 * 60 * 60 * 1000;
+
+/** Set when the payload came from an R2 snapshot instead of the live export. */
+export interface WebCartographerBackupInfo {
+    /** ISO timestamp the snapshot was taken, if known. */
+    takenAt: string | null;
+    /** HTTP status of the failed live fetch (`null` = backend unreachable). */
+    upstreamStatus: number | null;
+}
 
 /** Parsed WC overlay data plus the upstream export's `Last-Modified` header
  *  (RFC 1123, e.g. "Fri, 29 May 2026 12:44:24 GMT"), or `null` if absent. */
 export interface WebCartographerOverlayPayload<T> {
     data: T;
     lastModified: string | null;
+    backup?: WebCartographerBackupInfo | null;
 }
 
 /**
@@ -53,7 +72,7 @@ export class WebCartographerOverlayError extends Error {
     }
 }
 
-async function fetchGeoJson<T>(
+async function fetchLiveGeoJson<T>(
     baseUrl: string,
     kind: "translocators" | "landmarks",
     parse: (json: unknown) => T,
@@ -83,6 +102,52 @@ async function fetchGeoJson<T>(
     return { data: parse(json), lastModified: res.headers.get("Last-Modified") };
 }
 
+async function fetchGeoJson<T>(
+    baseUrl: string,
+    kind: "translocators" | "landmarks",
+    parse: (json: unknown) => T,
+    direct: boolean,
+    /** When the cached live data was fetched (ms); a backup older than this
+     *  is not worth swapping in — the cached data stays on screen instead. */
+    cachedLiveAt: number | null,
+): Promise<WebCartographerOverlayPayload<T>> {
+    if (direct || !hasWCGeojsonBackup(baseUrl)) {
+        return fetchLiveGeoJson(baseUrl, kind, parse, direct);
+    }
+    try {
+        const live = await fetchLiveGeoJson(baseUrl, kind, parse, direct);
+        // Backend is reachable: keep the remembered snapshot keys fresh
+        // (no-op unless the stored index is older than a month).
+        void refreshWCGeojsonBackupIndex();
+        return live;
+    } catch (err) {
+        const status = err instanceof WebCartographerOverlayError ? err.status : null;
+        // 4xx means the request itself is wrong; a backup won't help.
+        if (status != null && status < 500) throw err;
+        const backup = await fetchWCGeojsonBackup(kind);
+        if (!backup) throw err;
+        const takenAtMs = backup.entry.lastModified ? Date.parse(backup.entry.lastModified) : NaN;
+        if (cachedLiveAt != null && !(takenAtMs > cachedLiveAt)) throw err;
+        return {
+            data: parse(backup.json),
+            // Unknown for a snapshot; the hooks keep the previous value so the
+            // tile-cache version and the user-TL merge cutoff stay stable.
+            lastModified: null,
+            backup: { takenAt: backup.entry.lastModified, upstreamStatus: status },
+        };
+    }
+}
+
+/** `dataUpdatedAt` of cached *live* data for `queryKey`, if any. */
+function cachedLiveFetchedAt(
+    queryClient: ReturnType<typeof useQueryClient>,
+    queryKey: readonly unknown[],
+): number | null {
+    const state = queryClient.getQueryState<WebCartographerOverlayPayload<unknown>>(queryKey);
+    if (!state?.data || state.data.backup) return null;
+    return state.dataUpdatedAt || null;
+}
+
 export function useWebCartographerTranslocators(
     baseUrl: string,
     enabled: boolean,
@@ -100,7 +165,13 @@ export function useWebCartographerTranslocators(
             const previous = queryClient.getQueryData<
                 WebCartographerOverlayPayload<WorldLineSegment[]>
             >(queryKey);
-            const next = await fetchGeoJson(normalised, "translocators", parseTranslocators, direct);
+            const next = await fetchGeoJson(
+                normalised,
+                "translocators",
+                parseTranslocators,
+                direct,
+                cachedLiveFetchedAt(queryClient, queryKey),
+            );
             // Prefer the cached Last-Modified if the upstream omitted one
             // on this refetch, so the cutoff stays stable across visits.
             if (!next.lastModified && previous?.lastModified) {
@@ -135,6 +206,7 @@ export function useWebCartographerLandmarks(
                 "landmarks",
                 (json) => parseLandmarks(json, { includeMisc: true }),
                 direct,
+                cachedLiveFetchedAt(queryClient, queryKey),
             );
             if (!next.lastModified && previous?.lastModified) {
                 return { ...next, lastModified: previous.lastModified };

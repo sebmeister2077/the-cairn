@@ -3,9 +3,9 @@
 * ``/admin/map-features-rapids`` — list / snapshot / restore the merged
   ``map-features.rapids.json`` list (mirrors the map-features-traders flow).
 * ``/admin/tops-translocators`` — list / snapshot the upstream TOPS
-  translocators geojson. There is intentionally no restore/download: the data
-  is only ever fetched fresh from the upstream host and stored as a backup in
-  case that host goes down.
+  translocators + landmarks geojson exports. There is intentionally no
+  restore/download: the data is only ever fetched fresh from the upstream
+  host and stored as a backup in case that host goes down.
 
 All endpoints require the admin API key.
 """
@@ -80,25 +80,42 @@ async def restore_rapids_backup(
 
 
 # ---------------------------------------------------------------------------
-# Upstream TOPS translocators geojson (list + snapshot only)
+# Upstream TOPS translocators + landmarks geojson (list + snapshot only)
 # ---------------------------------------------------------------------------
 
 
 @tops_translocators_router.get("/backups")
 async def list_tops_translocators_backups(_: str = Depends(require_admin)) -> dict:
-    backups = await asyncio.to_thread(weekly_backup.list_tops_translocators_backups)
+    def _list_both() -> list:
+        rows = (
+            weekly_backup.list_tops_translocators_backups()
+            + weekly_backup.list_tops_landmarks_backups()
+        )
+        rows.sort(key=lambda r: r["last_modified"] or "", reverse=True)
+        return rows
+
+    backups = await asyncio.to_thread(_list_both)
     return {"backups": backups}
 
 
 @tops_translocators_router.post("/backups/create")
 async def create_tops_translocators_backup(_: str = Depends(require_admin)) -> dict:
-    try:
-        key = await asyncio.to_thread(
-            weekly_backup.create_manual_tops_translocators_snapshot
-        )
-    except ValueError as exc:
-        raise HTTPException(status_code=502, detail=str(exc))
-    except Exception as exc:  # noqa: BLE001 - upstream fetch can fail many ways
-        logger.warning("admin tops-translocators: snapshot failed: %r", exc)
+    """Snapshot both TOPS exports. Fails only if neither could be fetched."""
+    keys: dict = {}
+    errors: list = []
+    for kind, create in (
+        ("translocators", weekly_backup.create_manual_tops_translocators_snapshot),
+        ("landmarks", weekly_backup.create_manual_tops_landmarks_snapshot),
+    ):
+        try:
+            keys[kind] = await asyncio.to_thread(create)
+        except Exception as exc:  # noqa: BLE001 - upstream fetch can fail many ways
+            logger.warning("admin tops-%s: snapshot failed: %r", kind, exc)
+            errors.append(kind)
+    if not keys:
         raise HTTPException(status_code=502, detail="upstream fetch failed")
-    return {"key": key}
+    return {
+        "key": keys.get("translocators") or keys.get("landmarks"),
+        "keys": keys,
+        "failed": errors,
+    }

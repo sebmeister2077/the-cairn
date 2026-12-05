@@ -175,8 +175,8 @@ export function AdminBackupsOverviewPage() {
       />
 
       <AdminBackupCategorySection
-        title="Upstream translocators"
-        description="Snapshots of the upstream TOPS translocators geojson (translocators.json), kept in case the upstream host goes down. Snapshot-only — no restore."
+        title="Upstream TOPS exports"
+        description="Snapshots of the upstream TOPS WebCartographer translocators + landmarks geojson (tops-translocators-*.json / tops-landmarks-*.json), kept in case the upstream host goes down. The map falls back to the newest one when the live export can't be loaded. Snapshot-only — no restore."
         scheduleCategory="tops_translocators"
         schedule={schedule.data}
         scheduleLoading={schedule.isLoading}

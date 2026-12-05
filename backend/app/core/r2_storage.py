@@ -945,6 +945,17 @@ def tops_translocators_backup_manual_key(
     )
 
 
+def tops_landmarks_backup_scheduled_key(iso_year: int, iso_week: int) -> str:
+    return f"{BACKUP_KEY_PREFIX}tops-landmarks-{iso_year:04d}-W{iso_week:02d}.json"
+
+
+def tops_landmarks_backup_manual_key(iso_year: int, iso_week: int, unix_timestamp: int) -> str:
+    return (
+        f"{BACKUP_KEY_PREFIX}tops-landmarks-{iso_year:04d}-W{iso_week:02d}"
+        f"-manual-{unix_timestamp}.json"
+    )
+
+
 def copy_object_from_bucket(source_bucket: str, source_key: str, destination_key: str):
     """Copy an object from ``source_bucket`` into the default backup bucket.
 

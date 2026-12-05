@@ -89,3 +89,32 @@ def test_license_payload_omits_clearance_when_unset(monkeypatch):
     licenses._add_version_policy(payload, None)
     assert "cleared_game_version" not in payload
     assert "uncleared_version_message" not in payload
+
+
+def test_license_payload_omits_clearance_when_check_disabled(monkeypatch):
+    monkeypatch.setattr(
+        licenses.db,
+        "get_program_settings",
+        lambda: {"cleared_game_version": "1.22.7", "game_version_check_enabled": "false"},
+    )
+    payload: dict = {}
+    licenses._add_version_policy(payload, None)
+    assert "cleared_game_version" not in payload
+
+
+def test_toggle_round_trips_and_keeps_cleared_version(store):
+    data, _ = store
+    data["cleared_game_version"] = "1.22.7"
+    out = run(
+        admin_program.set_version_gate(
+            VersionGateBody(game_version_check_enabled=False), request=None, admin_key="k"
+        )
+    )
+    assert out["game_version_check_enabled"] is False
+    assert out["cleared_game_version"] == "1.22.7"
+    out = run(
+        admin_program.set_version_gate(
+            VersionGateBody(game_version_check_enabled=True), request=None, admin_key="k"
+        )
+    )
+    assert out["game_version_check_enabled"] is True

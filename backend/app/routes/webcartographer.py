@@ -18,6 +18,8 @@ from __future__ import annotations
 import base64
 import json
 import logging
+import threading
+import time
 import urllib.error
 import urllib.parse
 import urllib.request
@@ -126,6 +128,47 @@ def fetch_webcartographer_geojson(
     if upstream_last_modified:
         headers["Last-Modified"] = upstream_last_modified
     return JSONResponse(data, headers=headers)
+
+
+# The newest-backup lookup lists the whole ``backups/`` prefix in R2, so cache
+# it in-process: the answer only changes when a snapshot is taken (weekly at
+# most) and the endpoint is public.
+_BACKUPS_LATEST_TTL_S = 600.0
+_backups_latest_lock = threading.Lock()
+_backups_latest_cache: tuple[float, dict] | None = None
+
+
+@router.get("/webcartographer/backups/latest")
+def latest_webcartographer_backups() -> JSONResponse:
+    """Newest R2 snapshot of the official TOPS translocators / landmarks exports.
+
+    The frontend persists this (refreshing at most monthly) so it can load the
+    snapshot straight from the public bucket when this proxy or the upstream
+    host is unreachable. Shape::
+
+        {"translocators": {"key": "backups/tops-translocators-2026-W47.json",
+                           "last_modified": "2026-11-16T00:00:03+00:00"} | null,
+         "landmarks": {...} | null}
+    """
+    global _backups_latest_cache
+    from ..tasks import weekly_backup
+
+    with _backups_latest_lock:
+        cached = _backups_latest_cache
+        if cached is None or time.monotonic() - cached[0] > _BACKUPS_LATEST_TTL_S:
+            try:
+                data = weekly_backup.latest_tops_export_backups()
+            except Exception as e:  # noqa: BLE001 - R2 outage shouldn't 500 the map
+                logger.warning("WC backups/latest: R2 listing failed: %r", e)
+                if cached is None:
+                    raise HTTPException(status_code=503, detail="backup index unavailable")
+                data = cached[1]
+                _backups_latest_cache = (time.monotonic(), data)
+            else:
+                _backups_latest_cache = (time.monotonic(), data)
+        else:
+            data = cached[1]
+    return JSONResponse(data, headers={"Cache-Control": "public, max-age=3600"})
 
 
 @router.get("/webcartographer/tile")

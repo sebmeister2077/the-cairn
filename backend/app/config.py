@@ -364,6 +364,12 @@ class Settings:
         "TOPS_TRANSLOCATORS_BACKUP_URL",
         "https://map.tops.vintagestory.at/data/geojson/translocators.geojson",
     )
+    # Upstream TOPS landmarks geojson, snapshotted alongside the translocators
+    # (same ``tops_translocators`` backup cadence).
+    TOPS_LANDMARKS_BACKUP_URL: str = os.environ.get(
+        "TOPS_LANDMARKS_BACKUP_URL",
+        "https://map.tops.vintagestory.at/data/geojson/landmarks.geojson",
+    )
     # Absolute world-coordinate cap for plausibility filtering.
     MAP_FEATURES_MAX_WORLD_COORD: float = float(
         os.environ.get(

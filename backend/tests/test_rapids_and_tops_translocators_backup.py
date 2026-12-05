@@ -160,10 +160,12 @@ def _patch_run_now(monkeypatch, *, flag_on, map_data_disabled=False):
         "create_scheduled_elk_walkable_snapshot_if_due",
         "create_scheduled_map_features_rapids_snapshot_if_due",
         "create_scheduled_tops_translocators_snapshot_if_due",
+        "create_scheduled_tops_landmarks_snapshot_if_due",
         "cleanup_old_geojson_backups",
         "cleanup_old_map_features_traders_backups",
         "cleanup_old_map_features_rapids_backups",
         "cleanup_old_tops_translocators_backups",
+        "cleanup_old_tops_landmarks_backups",
     ):
         monkeypatch.setattr(
             wb, name, lambda name=name: calls.append(name) or (
@@ -184,6 +186,7 @@ def test_run_now_category_backups_ignore_weekly_backups_flag(monkeypatch):
         "create_scheduled_elk_walkable_snapshot_if_due",
         "create_scheduled_map_features_rapids_snapshot_if_due",
         "create_scheduled_tops_translocators_snapshot_if_due",
+        "create_scheduled_tops_landmarks_snapshot_if_due",
         "cleanup_old_map_features_traders_backups",
     ):
         assert name in calls
@@ -214,3 +217,75 @@ def test_tops_tl_scheduled_swallows_fetch_failure(monkeypatch):
     monkeypatch.setattr(wb, "_fetch_tops_translocators_bytes", _boom)
     # Should log + swallow, returning None instead of raising.
     assert wb.create_scheduled_tops_translocators_snapshot_if_due() is None
+
+# ---------------------------------------------------------------------------
+# Upstream TOPS landmarks + newest-backup index for the frontend fallback
+# ---------------------------------------------------------------------------
+
+
+@pytest.mark.parametrize(
+    "key,expected",
+    [
+        ("backups/tops-landmarks-2026-W18.json", "scheduled"),
+        ("backups/tops-landmarks-2026-W18-manual-1700000000.json", "manual"),
+        ("backups/landmarks-2026-W18.geojson", None),
+        ("backups/tops-translocators-2026-W18.json", None),
+    ],
+)
+def test_classify_tops_lm(key, expected):
+    assert wb._classify_tops_lm(key) == expected
+
+
+def test_tops_lm_scheduled_follows_tops_translocators_cadence(monkeypatch):
+    monkeypatch.setattr(wb, "_now_iso_week", lambda: (2026, 18))
+    monkeypatch.setattr(wb, "get_backup_schedule", lambda: {"tops_translocators": "disabled"})
+    monkeypatch.setattr(wb, "list_tops_landmarks_backups", lambda: [])
+    monkeypatch.setattr(wb, "_fetch_tops_landmarks_bytes", lambda: b"{}")
+    uploads = []
+    monkeypatch.setattr(wb.r2_storage, "upload_bytes", lambda *a, **k: uploads.append(a))
+    assert wb.create_scheduled_tops_landmarks_snapshot_if_due() is None
+
+    monkeypatch.setattr(wb, "get_backup_schedule", lambda: {"tops_translocators": "weekly"})
+    monkeypatch.setattr(wb.r2_storage, "object_exists", lambda key: False)
+    assert wb.create_scheduled_tops_landmarks_snapshot_if_due() == (
+        "backups/tops-landmarks-2026-W18.json"
+    )
+    assert [u[0] for u in uploads] == ["backups/tops-landmarks-2026-W18.json"]
+
+
+def test_latest_tops_export_backups_picks_newest_per_kind(monkeypatch):
+    from datetime import datetime, timezone
+
+    def ts(day):
+        return datetime(2026, 11, day, tzinfo=timezone.utc)
+
+    objects = [
+        {"key": "backups/tops-translocators-2026-W46.json", "size": 1, "last_modified": ts(9)},
+        {"key": "backups/tops-translocators-2026-W47.json", "size": 1, "last_modified": ts(16)},
+        {
+            "key": "backups/tops-translocators-2026-W47-manual-1700000000.json",
+            "size": 1,
+            "last_modified": ts(12),
+        },
+        {"key": "backups/tops-landmarks-2026-W47-manual-1700000000.json", "size": 1,
+         "last_modified": ts(18)},
+        # The Cairn's own geojson backups must never be offered as TOPS fallbacks.
+        {"key": "backups/translocators-2026-W49.geojson", "size": 1, "last_modified": ts(30)},
+        {"key": "backups/landmarks-2026-W49.geojson", "size": 1, "last_modified": ts(30)},
+    ]
+    monkeypatch.setattr(wb.r2_storage, "list_backup_objects", lambda: objects)
+    assert wb.latest_tops_export_backups() == {
+        "translocators": {
+            "key": "backups/tops-translocators-2026-W47.json",
+            "last_modified": ts(16).isoformat(),
+        },
+        "landmarks": {
+            "key": "backups/tops-landmarks-2026-W47-manual-1700000000.json",
+            "last_modified": ts(18).isoformat(),
+        },
+    }
+
+
+def test_latest_tops_export_backups_none_when_missing(monkeypatch):
+    monkeypatch.setattr(wb.r2_storage, "list_backup_objects", lambda: [])
+    assert wb.latest_tops_export_backups() == {"translocators": None, "landmarks": None}

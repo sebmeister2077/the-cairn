@@ -4,13 +4,14 @@ import { Popover, PopoverContent, PopoverTrigger } from "@/components/ui/popover
 import { MapSourceSelector } from "@/components/tops-map/MapSourceSelector";
 import { useReduxState } from "@/store/hooks";
 import { CAIRN_BACKUP_MAP_URL, WEBCARTOGRAPHER_PRESETS } from "@/store/slices/mapView";
-import { useTranslation } from "@/lib/i18n";
+import { useTranslation, useFormat } from "@/lib/i18n";
 import { cn } from "@/lib/helpers/utils";
 
 /** Live reachability of the active map source, derived from the overlay
  *  geojson fetches on the page. `connecting` covers the initial load,
- *  `down` means the proxied/direct fetch is failing (e.g. an upstream 502). */
-export type MapSourceConnection = "connected" | "connecting" | "down";
+ *  `down` means the proxied/direct fetch is failing (e.g. an upstream 502),
+ *  `backup` means the live fetch failed but an R2 snapshot was loaded. */
+export type MapSourceConnection = "connected" | "connecting" | "down" | "backup";
 
 interface MapSourceStatusProps {
   className?: string;
@@ -19,6 +20,8 @@ interface MapSourceStatusProps {
   status?: MapSourceConnection;
   /** Optional upstream status code (e.g. 502) shown alongside "Unavailable". */
   statusCode?: number | null;
+  /** ISO timestamp of the snapshot in use while `status === "backup"`. */
+  backupTakenAt?: string | null;
 }
 
 /** Compact "Map source: TOPS ● Connected" status with a gear that opens the
@@ -31,8 +34,10 @@ export function MapSourceStatus({
   className,
   status = "connecting",
   statusCode,
+  backupTakenAt,
 }: MapSourceStatusProps) {
   const { t } = useTranslation();
+  const format = useFormat();
   const mapSource = useReduxState("mapView.mapSource");
   const storedUrl = useReduxState("mapView.webCartographerUrl");
 
@@ -43,7 +48,7 @@ export function MapSourceStatus({
 
   const statusMeta: Record<
     MapSourceConnection,
-    { dot: string; text: string; label: string }
+    { dot: string; text: string; label: string; title?: string }
   > = {
     connected: {
       dot: "bg-emerald-500",
@@ -63,6 +68,16 @@ export function MapSourceStatus({
           ? `${t("topsMap.mapSourceDown")} (HTTP ${statusCode})`
           : t("topsMap.mapSourceDown"),
     },
+    backup: {
+      dot: "bg-amber-500",
+      text: "text-amber-700 dark:text-amber-400",
+      label: backupTakenAt
+        ? t("topsMap.mapSourceBackup", {
+            date: format.dateTime(backupTakenAt, { dateStyle: "medium" }),
+          })
+        : t("topsMap.mapSourceBackupUnknownDate"),
+      title: t("topsMap.mapSourceBackupTitle"),
+    },
   };
   const current = statusMeta[status];
 
@@ -75,7 +90,10 @@ export function MapSourceStatus({
     >
       <span className="text-muted-foreground">{t("topsMap.mapSourceLabel")}:</span>
       <span className="font-medium text-foreground">{friendlyName}</span>
-      <span className={cn("inline-flex items-center gap-1 text-xs", current.text)}>
+      <span
+        className={cn("inline-flex items-center gap-1 text-xs", current.text)}
+        title={current.title}
+      >
         <span aria-hidden className={cn("inline-block size-2 rounded-full", current.dot)} />
         {current.label}
       </span>

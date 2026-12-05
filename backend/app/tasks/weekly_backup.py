@@ -338,11 +338,13 @@ def run_now() -> dict:
     elk_created: Optional[str] = None
     mf_rapids_created: Optional[str] = None
     tops_tl_created: Optional[str] = None
+    tops_lm_created: Optional[str] = None
     cleanup = {"deleted": 0}
     geojson_cleanup = {"deleted": 0}
     mf_traders_cleanup = {"deleted": 0}
     mf_rapids_cleanup = {"deleted": 0}
     tops_tl_cleanup = {"deleted": 0}
+    tops_lm_cleanup = {"deleted": 0}
 
     # Only the combined map .db is gated by ``weekly_backups`` (and the
     # MAP_DATA_DISABLED kill-switch). Every other category runs on its own
@@ -377,6 +379,10 @@ def run_now() -> dict:
         tops_tl_created = create_scheduled_tops_translocators_snapshot_if_due()
     except Exception:
         logger.exception("weekly_backup: upstream translocators snapshot failed")
+    try:
+        tops_lm_created = create_scheduled_tops_landmarks_snapshot_if_due()
+    except Exception:
+        logger.exception("weekly_backup: upstream landmarks snapshot failed")
 
     try:
         geojson_cleanup = cleanup_old_geojson_backups()
@@ -394,6 +400,10 @@ def run_now() -> dict:
         tops_tl_cleanup = cleanup_old_tops_translocators_backups()
     except Exception:
         logger.exception("weekly_backup: upstream translocators cleanup failed")
+    try:
+        tops_lm_cleanup = cleanup_old_tops_landmarks_backups()
+    except Exception:
+        logger.exception("weekly_backup: upstream landmarks cleanup failed")
     return {
         "created": created,
         "cleanup": cleanup,
@@ -406,6 +416,8 @@ def run_now() -> dict:
         "map_features_rapids_cleanup": mf_rapids_cleanup,
         "tops_translocators_created": tops_tl_created,
         "tops_translocators_cleanup": tops_tl_cleanup,
+        "tops_landmarks_created": tops_lm_created,
+        "tops_landmarks_cleanup": tops_lm_cleanup,
     }
 
 
@@ -428,6 +440,7 @@ def _scheduled_run() -> None:
                 or result.get("elk_walkable_created")
                 or result.get("map_features_rapids_created")
                 or result.get("tops_translocators_created")
+                or result.get("tops_landmarks_created")
             ):
                 logger.info("weekly_backup: tick %s", result)
     except Exception:
@@ -958,24 +971,37 @@ def restore_map_features_rapids_from_backup(backup_key: str) -> dict:
 
 
 # ---------------------------------------------------------------------------
-# Upstream TOPS translocators geojson — scheduled snapshots
+# Upstream TOPS WebCartographer geojson exports — scheduled snapshots
 # ---------------------------------------------------------------------------
 #
 # Unlike every other backed-up asset there is no "live" copy in our buckets:
-# the translocators data is proxied live from the upstream map host and never
-# stored. To keep a copy in case the upstream goes down, we fetch it fresh
-# from ``settings.TOPS_TRANSLOCATORS_BACKUP_URL`` and store the raw bytes
-# directly under ``backups/``. There is intentionally no restore path.
+# the TOPS translocators / landmarks exports are proxied live from the
+# upstream map host and never stored. To keep a copy in case the upstream (or
+# our proxy) goes down, we fetch them fresh from
+# ``settings.TOPS_TRANSLOCATORS_BACKUP_URL`` / ``TOPS_LANDMARKS_BACKUP_URL``
+# and store the raw bytes directly under ``backups/``. There is intentionally
+# no restore path — the frontend reads the newest snapshot straight from the
+# public bucket as a fallback (see ``GET /api/webcartographer/backups/latest``).
+#
+# Both exports share the admin-configured ``tops_translocators`` cadence.
 #
 # Storage layout (under ``backups/``):
 #   tops-translocators-YYYY-Www.json
 #   tops-translocators-YYYY-Www-manual-<unix>.json
+#   tops-landmarks-YYYY-Www.json
+#   tops-landmarks-YYYY-Www-manual-<unix>.json
+
+TOPS_EXPORT_KINDS = ("translocators", "landmarks")
 
 _RE_TOPS_TL_SCHEDULED = re.compile(
     r"^backups/tops-translocators-(\d{4})-W(\d{2})\.json$"
 )
 _RE_TOPS_TL_MANUAL = re.compile(
     r"^backups/tops-translocators-(\d{4})-W(\d{2})-manual-(\d+)\.json$"
+)
+_RE_TOPS_LM_SCHEDULED = re.compile(r"^backups/tops-landmarks-(\d{4})-W(\d{2})\.json$")
+_RE_TOPS_LM_MANUAL = re.compile(
+    r"^backups/tops-landmarks-(\d{4})-W(\d{2})-manual-(\d+)\.json$"
 )
 
 # Cap on the upstream response we'll buffer into memory (same as the proxy).
@@ -995,11 +1021,18 @@ def _classify_tops_tl(key: str) -> Optional[str]:
     return None
 
 
-def list_tops_translocators_backups() -> List[dict]:
-    """Return all upstream-translocators backup objects, newest first."""
+def _classify_tops_lm(key: str) -> Optional[str]:
+    if _RE_TOPS_LM_SCHEDULED.match(key):
+        return "scheduled"
+    if _RE_TOPS_LM_MANUAL.match(key):
+        return "manual"
+    return None
+
+
+def _list_tops_backups(classify) -> List[dict]:
     out = []
     for obj in r2_storage.list_backup_objects():
-        kind = _classify_tops_tl(obj["key"])
+        kind = classify(obj["key"])
         if kind is None:
             continue
         lm = obj.get("last_modified")
@@ -1015,13 +1048,47 @@ def list_tops_translocators_backups() -> List[dict]:
     return out
 
 
-def _fetch_tops_translocators_bytes() -> bytes:
-    """Fetch the upstream translocators geojson. Raises on any failure so the
+def list_tops_translocators_backups() -> List[dict]:
+    """Return all upstream-translocators backup objects, newest first."""
+    return _list_tops_backups(_classify_tops_tl)
+
+
+def list_tops_landmarks_backups() -> List[dict]:
+    """Return all upstream-landmarks backup objects, newest first."""
+    return _list_tops_backups(_classify_tops_lm)
+
+
+def latest_tops_export_backups() -> dict:
+    """Newest snapshot (scheduled or manual) per TOPS export kind.
+
+    Uses a single R2 listing. Returns
+    ``{"translocators": {"key", "last_modified"} | None, "landmarks": ...}``.
+    """
+    classifiers = {"translocators": _classify_tops_tl, "landmarks": _classify_tops_lm}
+    latest: dict = {kind: None for kind in TOPS_EXPORT_KINDS}
+    for obj in r2_storage.list_backup_objects():
+        lm = obj.get("last_modified")
+        if lm is None:
+            continue
+        for kind, classify in classifiers.items():
+            if classify(obj["key"]) is None:
+                continue
+            current = latest[kind]
+            if current is None or lm > current[1]:
+                latest[kind] = (obj["key"], lm)
+            break
+    return {
+        kind: ({"key": v[0], "last_modified": v[1].isoformat()} if v else None)
+        for kind, v in latest.items()
+    }
+
+
+def _fetch_tops_export_bytes(url: str) -> bytes:
+    """Fetch an upstream TOPS geojson export. Raises on any failure so the
     caller can surface it (manual) or log + skip (scheduled)."""
     import urllib.error
     import urllib.request
 
-    url = settings.TOPS_TRANSLOCATORS_BACKUP_URL
     req = urllib.request.Request(
         url,
         headers={
@@ -1035,7 +1102,7 @@ def _fetch_tops_translocators_bytes() -> bytes:
     ) as resp:
         raw = resp.read(_TOPS_TL_MAX_BYTES + 1)
     if len(raw) > _TOPS_TL_MAX_BYTES:
-        raise ValueError("upstream translocators geojson too large")
+        raise ValueError("upstream geojson too large")
     # Validate it's JSON so we never store a Cloudflare error page as a backup.
     import json as _json
     try:
@@ -1045,11 +1112,32 @@ def _fetch_tops_translocators_bytes() -> bytes:
     return raw
 
 
-def _snapshot_tops_translocators_to(target_key: str) -> str:
-    """Fetch the upstream translocators geojson and store it at ``target_key``."""
-    raw = _fetch_tops_translocators_bytes()
-    r2_storage.upload_bytes(target_key, raw, content_type="application/geo+json")
-    return target_key
+def _fetch_tops_translocators_bytes() -> bytes:
+    return _fetch_tops_export_bytes(settings.TOPS_TRANSLOCATORS_BACKUP_URL)
+
+
+def _fetch_tops_landmarks_bytes() -> bytes:
+    return _fetch_tops_export_bytes(settings.TOPS_LANDMARKS_BACKUP_URL)
+
+
+def _create_scheduled_tops_snapshot_if_due(
+    label: str, list_backups, scheduled_key, fetch_bytes
+) -> Optional[str]:
+    iso_year, iso_week = _now_iso_week()
+    scheduled = [b for b in list_backups() if b["kind"] == "scheduled"]
+    newest = _parse_iso(scheduled[0]["last_modified"]) if scheduled else None
+    if not _interval_due("tops_translocators", newest):
+        return None
+    target = scheduled_key(iso_year, iso_week)
+    if r2_storage.object_exists(target):
+        return None
+    try:
+        r2_storage.upload_bytes(target, fetch_bytes(), content_type="application/geo+json")
+    except Exception:
+        logger.exception("weekly_backup: failed to snapshot upstream %s (upstream down?)", label)
+        return None
+    logger.info("weekly_backup: created scheduled upstream-%s snapshot %s", label, target)
+    return target
 
 
 def create_scheduled_tops_translocators_snapshot_if_due() -> Optional[str]:
@@ -1060,24 +1148,23 @@ def create_scheduled_tops_translocators_snapshot_if_due() -> Optional[str]:
     current ISO week already has a snapshot. Fetch failures are logged and
     swallowed (the upstream may simply be down). Returns the new key or None.
     """
-    iso_year, iso_week = _now_iso_week()
-    existing = list_tops_translocators_backups()
-    scheduled = [b for b in existing if b["kind"] == "scheduled"]
-    newest = _parse_iso(scheduled[0]["last_modified"]) if scheduled else None
-    if not _interval_due("tops_translocators", newest):
-        return None
-    target = r2_storage.tops_translocators_backup_scheduled_key(iso_year, iso_week)
-    if r2_storage.object_exists(target):
-        return None
-    try:
-        _snapshot_tops_translocators_to(target)
-    except Exception:
-        logger.exception(
-            "weekly_backup: failed to snapshot upstream translocators (upstream down?)"
-        )
-        return None
-    logger.info("weekly_backup: created scheduled upstream-translocators snapshot %s", target)
-    return target
+    return _create_scheduled_tops_snapshot_if_due(
+        "translocators",
+        list_tops_translocators_backups,
+        r2_storage.tops_translocators_backup_scheduled_key,
+        _fetch_tops_translocators_bytes,
+    )
+
+
+def create_scheduled_tops_landmarks_snapshot_if_due() -> Optional[str]:
+    """Landmarks counterpart of
+    :func:`create_scheduled_tops_translocators_snapshot_if_due` (same cadence)."""
+    return _create_scheduled_tops_snapshot_if_due(
+        "landmarks",
+        list_tops_landmarks_backups,
+        r2_storage.tops_landmarks_backup_scheduled_key,
+        _fetch_tops_landmarks_bytes,
+    )
 
 
 def create_manual_tops_translocators_snapshot() -> str:
@@ -1088,14 +1175,26 @@ def create_manual_tops_translocators_snapshot() -> str:
     iso_year, iso_week = _now_iso_week()
     ts = int(datetime.now(timezone.utc).timestamp())
     target = r2_storage.tops_translocators_backup_manual_key(iso_year, iso_week, ts)
-    _snapshot_tops_translocators_to(target)
+    r2_storage.upload_bytes(
+        target, _fetch_tops_translocators_bytes(), content_type="application/geo+json"
+    )
     logger.info("weekly_backup: created manual upstream-translocators snapshot %s", target)
     return target
 
 
-def cleanup_old_tops_translocators_backups() -> dict:
-    """Trim scheduled + manual upstream-translocators backups to retention."""
-    backups = list_tops_translocators_backups()
+def create_manual_tops_landmarks_snapshot() -> str:
+    """Force-create a manual snapshot of the upstream landmarks now."""
+    iso_year, iso_week = _now_iso_week()
+    ts = int(datetime.now(timezone.utc).timestamp())
+    target = r2_storage.tops_landmarks_backup_manual_key(iso_year, iso_week, ts)
+    r2_storage.upload_bytes(
+        target, _fetch_tops_landmarks_bytes(), content_type="application/geo+json"
+    )
+    logger.info("weekly_backup: created manual upstream-landmarks snapshot %s", target)
+    return target
+
+
+def _cleanup_old_tops_backups(label: str, backups: List[dict]) -> dict:
     scheduled = [b for b in backups if b["kind"] == "scheduled"]
     manual = [b for b in backups if b["kind"] == "manual"]
     to_delete: List[str] = []
@@ -1106,6 +1205,16 @@ def cleanup_old_tops_translocators_backups() -> dict:
     if to_delete:
         r2_storage.delete_keys(to_delete)
         logger.info(
-            "weekly_backup: deleted %d old upstream-translocators snapshots", len(to_delete)
+            "weekly_backup: deleted %d old upstream-%s snapshots", len(to_delete), label
         )
     return {"deleted": len(to_delete)}
+
+
+def cleanup_old_tops_translocators_backups() -> dict:
+    """Trim scheduled + manual upstream-translocators backups to retention."""
+    return _cleanup_old_tops_backups("translocators", list_tops_translocators_backups())
+
+
+def cleanup_old_tops_landmarks_backups() -> dict:
+    """Trim scheduled + manual upstream-landmarks backups to retention."""
+    return _cleanup_old_tops_backups("landmarks", list_tops_landmarks_backups())

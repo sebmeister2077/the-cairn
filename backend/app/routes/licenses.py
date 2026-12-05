@@ -28,6 +28,7 @@ from ..config import settings
 from ..core import database as db
 from ..core import license_signing
 from .. import auth as _auth
+from .admin_program import game_version_check_enabled
 
 
 logger = logging.getLogger("uvicorn.error")
@@ -108,9 +109,9 @@ def _add_version_policy(payload: dict, platform: Optional[str]) -> None:
 
     # Highest game version the team has cleared VSProxy for. Clients compare
     # their installed game + the TOPS server version against it and prompt
-    # Continue/Abort above it. Absent = gate off.
+    # Continue/Abort above it. Absent (unset or switched off by the admin) = gate off.
     cleared_game = stored.get("cleared_game_version")
-    if cleared_game:
+    if cleared_game and game_version_check_enabled(stored):
         payload["cleared_game_version"] = cleared_game
         uncleared_msg = stored.get("uncleared_version_message")
         if uncleared_msg:
