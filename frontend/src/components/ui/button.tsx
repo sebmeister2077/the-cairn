@@ -1,8 +1,8 @@
 import type { ReactNode } from "react";
-import { isValidElement } from "react";
+import { isValidElement, useState } from "react";
 import { Button as ButtonPrimitive } from "@base-ui/react/button";
 import { cva, type VariantProps } from "class-variance-authority";
-
+import { Check, Copy } from "lucide-react";
 import { cn } from "@/lib/helpers/utils";
 import { Tooltip, TooltipContent, TooltipTrigger } from "./tooltip";
 
@@ -55,7 +55,9 @@ function Button({
     // would be left without an accessible name: use the title as its label.
     const ariaLabel =
       props["aria-label"] ??
-      (props["aria-labelledby"] || hasVisibleText(props.children, props.render) ? undefined : title);
+      (props["aria-labelledby"] || hasVisibleText(props.children, props.render)
+        ? undefined
+        : title);
     return (
       <Tooltip>
         <TooltipTrigger
@@ -102,4 +104,26 @@ function hasTextContent(node: ReactNode): boolean {
   return false;
 }
 
-export { Button, buttonVariants };
+function CopyButton({ value, label = "Copy" }: { value: string; label?: string }) {
+  const [copied, setCopied] = useState(false);
+  return (
+    <Button
+      size="xs"
+      variant="outline"
+      onClick={async () => {
+        try {
+          await navigator.clipboard.writeText(value);
+          setCopied(true);
+          setTimeout(() => setCopied(false), 1500);
+        } catch {
+          /* clipboard blocked — no-op */
+        }
+      }}
+    >
+      {copied ? <Check className="size-3" /> : <Copy className="size-3" />}
+      {copied ? "Copied" : label}
+    </Button>
+  );
+}
+
+export { Button, buttonVariants, CopyButton };
