@@ -2535,11 +2535,16 @@ def list_licenses(
             cur.execute(
                 f"""SELECT l.*,
                           COALESCE(a.active_count, 0) AS active_activations,
+                          a.last_seen_at,
+                          COALESCE(a.app_versions, ARRAY[]::text[]) AS app_versions,
                           COALESCE(t.attempt_count, 0) AS over_limit_attempts,
                           COUNT(*) OVER() AS _total
                      FROM licenses l
                      LEFT JOIN (
-                         SELECT license_code, COUNT(*) AS active_count
+                         SELECT license_code,
+                                COUNT(*) AS active_count,
+                                MAX(last_seen) AS last_seen_at,
+                                ARRAY_REMOVE(ARRAY_AGG(DISTINCT app_version), NULL) AS app_versions
                            FROM license_activations
                           WHERE NOT revoked
                           GROUP BY license_code
@@ -2783,6 +2788,95 @@ def dismiss_activation_flag(license_code: str, fingerprint: str) -> None:
                     WHERE license_code = %s AND fingerprint = %s""",
                 (license_code, fingerprint),
             )
+
+
+def license_overview_stats(since: datetime) -> dict:
+    """Aggregate counts for the admin Licenses overview.
+
+    "Seen" machines are non-revoked activations whose ``last_seen`` (bumped on
+    every activate/validate) falls on or after ``since``; their ``app_version``
+    is the version they last reported. Returns raw counts plus a per-version
+    breakdown — the route layer classifies versions against the current build.
+    """
+    with get_conn() as conn:
+        with conn.cursor(cursor_factory=psycopg2.extras.RealDictCursor) as cur:
+            cur.execute(
+                """SELECT COUNT(*) AS total,
+                          COUNT(*) FILTER (
+                              WHERE l.status = 'active'
+                                AND (l.expires_at IS NULL OR l.expires_at > now())
+                          ) AS active,
+                          COUNT(*) FILTER (WHERE l.status <> 'active') AS revoked,
+                          COUNT(*) FILTER (
+                              WHERE l.status = 'active' AND l.expires_at <= now()
+                          ) AS expired,
+                          COUNT(*) FILTER (
+                              WHERE l.status = 'active' AND COALESCE(a.cnt, 0) = 0
+                          ) AS unused,
+                          COUNT(*) FILTER (
+                              WHERE l.parameter_overrides IS NOT NULL
+                          ) AS with_overrides,
+                          COUNT(*) FILTER (WHERE l.created_at >= %s) AS created_in_window
+                     FROM licenses l
+                     LEFT JOIN (
+                         SELECT license_code, COUNT(*) AS cnt
+                           FROM license_activations
+                          WHERE NOT revoked
+                          GROUP BY license_code
+                     ) a ON a.license_code = l.license_code""",
+                (since,),
+            )
+            licenses = {k: int(v or 0) for k, v in dict(cur.fetchone()).items()}
+
+            cur.execute(
+                """SELECT COUNT(*) FILTER (WHERE NOT revoked) AS bound,
+                          COUNT(*) FILTER (
+                              WHERE NOT revoked AND last_seen >= %s
+                          ) AS seen_in_window,
+                          COUNT(*) FILTER (
+                              WHERE NOT revoked AND last_seen >= now() - interval '24 hours'
+                          ) AS seen_24h,
+                          COUNT(*) FILTER (
+                              WHERE NOT revoked AND first_seen >= %s
+                          ) AS new_in_window,
+                          COUNT(*) FILTER (
+                              WHERE NOT revoked AND params_changed
+                          ) AS params_flagged,
+                          COUNT(DISTINCT license_code) FILTER (
+                              WHERE NOT revoked AND last_seen >= %s
+                          ) AS licenses_seen_in_window
+                     FROM license_activations""",
+                (since, since, since),
+            )
+            machines = {k: int(v or 0) for k, v in dict(cur.fetchone()).items()}
+
+            cur.execute(
+                """SELECT app_version,
+                          COUNT(*) AS machines,
+                          COUNT(DISTINCT license_code) AS licenses,
+                          MAX(last_seen) AS last_seen
+                     FROM license_activations
+                    WHERE NOT revoked AND last_seen >= %s
+                    GROUP BY app_version""",
+                (since,),
+            )
+            versions = [dict(r) for r in cur.fetchall()]
+
+            cur.execute(
+                """SELECT COUNT(*) AS attempts,
+                          COUNT(DISTINCT license_code) AS licenses
+                     FROM license_activation_attempts
+                    WHERE attempted_at >= %s""",
+                (since,),
+            )
+            attempts = {k: int(v or 0) for k, v in dict(cur.fetchone()).items()}
+
+    return {
+        "licenses": licenses,
+        "machines": machines,
+        "versions": versions,
+        "over_limit": attempts,
+    }
 
 
 # ---------------------------------------------------------------------------

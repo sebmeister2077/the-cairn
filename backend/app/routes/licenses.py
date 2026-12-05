@@ -270,9 +270,127 @@ async def list_licenses(
         it["expires_at"] = _iso(it.get("expires_at"))
         it["created_at"] = _iso(it.get("created_at"))
         it["overrides_updated_at"] = _iso(it.get("overrides_updated_at"))
+        it["last_seen_at"] = _iso(it.get("last_seen_at"))
     total = result["total"]
     next_offset = offset + len(items) if offset + len(items) < total else None
     return {"items": items, "total": total, "next_offset": next_offset}
+
+
+_VERSION_CUT_CHARS = ("-", "+", " ")
+
+
+def _parse_version(s: Optional[str]) -> Optional[tuple]:
+    """Mirror of the VSProxy client's ``TryParseVersion`` (System.Version).
+
+    Tolerates a leading ``v`` and drops any pre-release/build suffix. Missing
+    build/revision components compare as -1, like System.Version, so ordering
+    here matches what the client enforces.
+    """
+    if not s or not s.strip():
+        return None
+    t = s.strip().lstrip("vV")
+    for ch in _VERSION_CUT_CHARS:
+        idx = t.find(ch)
+        if idx >= 0:
+            t = t[:idx]
+    if "." not in t:
+        t += ".0"
+    parts = t.split(".")
+    if not 2 <= len(parts) <= 4 or not all(p.isdigit() for p in parts):
+        return None
+    nums = [int(p) for p in parts]
+    return tuple(nums + [-1] * (4 - len(nums)))
+
+
+def _classify_version(
+    v: Optional[tuple], latest: Optional[tuple], minimum: Optional[tuple]
+) -> str:
+    if v is None:
+        return "unknown"
+    if minimum is not None and v < minimum:
+        return "blocked"
+    if latest is not None and v < latest:
+        return "outdated"
+    return "latest"
+
+
+@router.get("/admin/licenses/stats")
+async def license_stats(
+    days: int = Query(7, ge=1, le=90),
+    _admin: str = Depends(require_admin),
+) -> dict:
+    """Overview for the admin Licenses page: key/machine counts and which client
+    versions machines checked in with during the last ``days`` days."""
+    since = datetime.now(timezone.utc) - timedelta(days=days)
+    raw = db.license_overview_stats(since)
+
+    stored: dict = {}
+    try:
+        stored = db.get_program_settings()
+    except Exception:
+        logger.exception("failed to read program_settings")
+    min_label = stored.get("min_supported_version") or settings.VSPROXY_MIN_SUPPORTED_VERSION
+    min_v = _parse_version(min_label)
+
+    # "Latest" = the newest currently published build across platforms (what
+    # clients are offered as an update). Fall back to the newest version seen
+    # in the window so the split still means something before any publish.
+    latest_label: Optional[str] = None
+    latest_v: Optional[tuple] = None
+    latest_source: Optional[str] = None
+    try:
+        builds = db.list_current_program_builds()
+    except Exception:
+        logger.exception("failed to read current program builds")
+        builds = []
+    for b in builds:
+        pv = _parse_version(b.get("version_label"))
+        if pv is not None and (latest_v is None or pv > latest_v):
+            latest_label, latest_v, latest_source = b.get("version_label"), pv, "build"
+    if latest_v is None:
+        for row in raw["versions"]:
+            pv = _parse_version(row.get("app_version"))
+            if pv is not None and (latest_v is None or pv > latest_v):
+                latest_label, latest_v, latest_source = row.get("app_version"), pv, "observed"
+
+    adoption = {"latest": 0, "outdated": 0, "blocked": 0, "unknown": 0}
+    adoption_licenses = {"latest": 0, "outdated": 0, "blocked": 0, "unknown": 0}
+    versions = []
+    for row in raw["versions"]:
+        pv = _parse_version(row.get("app_version"))
+        status = _classify_version(pv, latest_v, min_v)
+        adoption[status] += int(row["machines"])
+        adoption_licenses[status] += int(row["licenses"])
+        versions.append(
+            {
+                "version": row.get("app_version"),
+                "machines": int(row["machines"]),
+                "licenses": int(row["licenses"]),
+                "last_seen": _iso(row.get("last_seen")),
+                "status": status,
+                "_sort": pv or (-2,),
+            }
+        )
+    versions.sort(key=lambda r: r["_sort"], reverse=True)
+    for r in versions:
+        r.pop("_sort", None)
+
+    return {
+        "window_days": days,
+        "since": _iso(since),
+        "generated_at": _iso(datetime.now(timezone.utc)),
+        "latest_version": latest_label,
+        "latest_version_source": latest_source,
+        "min_supported_version": min_label or None,
+        "licenses": raw["licenses"],
+        "machines": raw["machines"],
+        "over_limit": raw["over_limit"],
+        "adoption": adoption,
+        # Per-version license counts can overlap (one key, two machines on
+        # different versions), so these may sum to more than the unique total.
+        "adoption_licenses": adoption_licenses,
+        "versions": versions,
+    }
 
 
 @router.get("/admin/licenses/{license_code}/attempts")

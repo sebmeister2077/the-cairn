@@ -2229,6 +2229,10 @@ export interface License {
     expires_at: string | null;
     created_at: string;
     active_activations: number;
+    /** Most recent check-in across this key's bound machines. */
+    last_seen_at: string | null;
+    /** Distinct client versions last reported by this key's bound machines. */
+    app_versions: string[];
     over_limit_attempts: number;
     notes: string | null;
     parameter_overrides: Record<string, unknown> | null;
@@ -2277,6 +2281,53 @@ export async function adminListLicenses(
     search.set("offset", String(params.offset ?? 0));
     search.set("limit", String(params.limit ?? 50));
     const res = await apiFetch(`${API_BASE}/admin/licenses?${search.toString()}`);
+    return (await handleResponse(res)).json();
+}
+
+export type LicenseVersionStatus = "latest" | "outdated" | "blocked" | "unknown";
+
+export interface LicenseVersionUsage {
+    version: string | null;
+    machines: number;
+    licenses: number;
+    last_seen: string | null;
+    status: LicenseVersionStatus;
+}
+
+export interface LicenseStats {
+    window_days: number;
+    since: string;
+    generated_at: string;
+    /** Newest published build version, or the newest seen when nothing is published. */
+    latest_version: string | null;
+    latest_version_source: "build" | "observed" | null;
+    min_supported_version: string | null;
+    licenses: {
+        total: number;
+        active: number;
+        revoked: number;
+        expired: number;
+        unused: number;
+        with_overrides: number;
+        created_in_window: number;
+    };
+    machines: {
+        bound: number;
+        seen_in_window: number;
+        seen_24h: number;
+        new_in_window: number;
+        params_flagged: number;
+        licenses_seen_in_window: number;
+    };
+    over_limit: { attempts: number; licenses: number };
+    /** Machines seen in the window, split by version status. */
+    adoption: Record<LicenseVersionStatus, number>;
+    adoption_licenses: Record<LicenseVersionStatus, number>;
+    versions: LicenseVersionUsage[];
+}
+
+export async function adminGetLicenseStats(days = 7): Promise<LicenseStats> {
+    const res = await apiFetch(`${API_BASE}/admin/licenses/stats?days=${days}`);
     return (await handleResponse(res)).json();
 }
 

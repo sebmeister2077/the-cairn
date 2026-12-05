@@ -1,10 +1,10 @@
+import { StatTile } from "@/components/admin/StatTile";
 import { OS_PLATFORMS } from "@/components/admin/program-downloads/VersionGateCard";
 import { useDateFormat } from "@/hooks/useDateFormat";
 import { formatBytes } from "@/lib/formatting/format-bytes";
 import { adminGetProgramBuilds, adminGetProgramVersionGate } from "@/lib/helpers/api";
 import { useQuery } from "@tanstack/react-query";
 import { Loader2 } from "lucide-react";
-import { type ReactNode } from "react";
 
 export type AdminProgramDownloadsTabKey = "links" | "release";
 
@@ -76,35 +76,5 @@ export function AdminProgramDownloadsOverviewStrip({
         onClick={() => onNavigate("release")}
       />
     </div>
-  );
-}
-
-function StatTile({
-  label,
-  value,
-  hint,
-  tone = "default",
-  onClick,
-}: {
-  label: string;
-  value: ReactNode;
-  hint?: ReactNode;
-  tone?: "default" | "warn";
-  onClick?: () => void;
-}) {
-  return (
-    <button
-      type="button"
-      onClick={onClick}
-      className="min-w-0 rounded-lg border bg-card px-3 py-2 text-left transition-colors hover:bg-muted/50"
-    >
-      <div className="truncate text-xs text-muted-foreground">{label}</div>
-      <div
-        className={`truncate text-lg font-semibold ${tone === "warn" ? "text-destructive" : ""}`}
-      >
-        {value}
-      </div>
-      {hint && <div className="truncate text-xs text-muted-foreground">{hint}</div>}
-    </button>
   );
 }
