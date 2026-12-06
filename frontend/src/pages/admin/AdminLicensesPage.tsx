@@ -277,7 +277,7 @@ export function AdminLicensesPage() {
                 </p>
               ) : (
                 <div className="space-y-2">
-                  {items.map((lic) => (
+                  {items.sortBy(["last_seen_at"], false).map((lic) => (
                     <AdminLicensesLicenseCard
                       key={lic.license_code}
                       lic={lic}
