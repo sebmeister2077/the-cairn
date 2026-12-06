@@ -116,7 +116,18 @@ export function AdminLicensesPage() {
     getNextPageParam: (last) => last.next_offset,
   });
 
-  const items = useMemo(() => licenses.data?.pages.flatMap((p) => p.items) ?? [], [licenses.data]);
+  const items = useMemo(
+    () =>
+      licenses.data?.pages
+        .flatMap((p) => p.items)
+        /* order descending by last seen date, place null values at the end */
+        .sort((a, b) => {
+          if (!a.last_seen_at) return 1;
+          if (!b.last_seen_at) return -1;
+          return new Date(b.last_seen_at).getTime() - new Date(a.last_seen_at).getTime();
+        }) ?? [],
+    [licenses.data],
+  );
   const total = licenses.data?.pages[0]?.total ?? 0;
   const refreshing = licenses.isFetching || stats.isFetching;
 
@@ -277,7 +288,7 @@ export function AdminLicensesPage() {
                 </p>
               ) : (
                 <div className="space-y-2">
-                  {items.sortBy(["last_seen_at"], false).map((lic) => (
+                  {items.map((lic) => (
                     <AdminLicensesLicenseCard
                       key={lic.license_code}
                       lic={lic}
