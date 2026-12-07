@@ -96,6 +96,8 @@ import {
   SEGMENT_VIEWPORT_MARGIN_PX,
   type ProjectedTLSegment,
 } from "@/lib/tops-map-view/overlay-draw";
+import { cn } from "@/lib/helpers/utils";
+import { WebmapHoverDisplay } from "./WebmapHoverDisplay";
 
 const EMPTY_STRING_SET: ReadonlySet<string> = new Set();
 const EMPTY_INDEX_SET = new Set<number>();
@@ -3040,20 +3042,11 @@ export function WebCartographerMapViewer({
           </div>
         )}
         <canvas ref={overlayCanvasRef} className="absolute inset-0 pointer-events-none" />
-        {hoverCoords ? (
-          <div className="absolute bottom-2 right-2 rounded bg-black/70 px-2.5 py-1 text-xs font-mono text-white pointer-events-none">
-            X: {hoverCoords.x} &nbsp; Z: {hoverCoords.z}
-          </div>
-        ) : (
-          // Cursor is off the map: show the view center (same rounding as the
-          // URL's x/z params), styled differently so it isn't mistaken for a
-          // hovered coordinate.
-          <div className="absolute bottom-2 right-2 flex items-center gap-1.5 rounded border border-dashed border-sky-300/60 bg-slate-900/60 px-2.5 py-1 text-xs font-mono text-sky-200 pointer-events-none">
-            <Crosshair className="h-3 w-3" aria-hidden />
-            <span className="sr-only">{t("topsMap.mapCenterCoords")}</span>
-            X: {Math.round(centerWorldX)} &nbsp; Z: {Math.round(centerWorldZ)}
-          </div>
-        )}
+        <WebmapHoverDisplay
+          hoverCoords={hoverCoords}
+          centerWorldX={centerWorldX}
+          centerWorldZ={centerWorldZ}
+        />
         {hoveredPointTooltip && <PointTooltipCard tip={hoveredPointTooltip} />}
         {claimPopover && (
           <div
