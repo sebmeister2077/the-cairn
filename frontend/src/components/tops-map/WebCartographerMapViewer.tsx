@@ -89,9 +89,29 @@ import {
   normaliseBaseUrl,
   type TileEntry,
 } from "@/lib/tops-map-view/wc-tiles";
-import { drawOverlaysScreenSpace, drawPointLabels } from "@/lib/tops-map-view/overlay-draw";
+import {
+  drawOverlaysScreenSpace,
+  drawPointLabels,
+  segmentHasEndpointInView,
+  SEGMENT_VIEWPORT_MARGIN_PX,
+  type ProjectedTLSegment,
+} from "@/lib/tops-map-view/overlay-draw";
 
 const EMPTY_STRING_SET: ReadonlySet<string> = new Set();
+const EMPTY_INDEX_SET = new Set<number>();
+const EMPTY_TL_SEGMENTS: ProjectedTLSegment[] = [];
+
+/** Extra area (fraction of the view size, per side) covered by the buffered
+ *  TL candidate list and the cached low-zoom TL bitmap. */
+const TL_BUFFER_FRACTION = 0.5;
+/** At or below this zoom (px/block) — where most TLs are on screen at once —
+ *  the TL layer is drawn into a cached bitmap that is only shifted/scaled
+ *  while panning/zooming and redrawn by a debounced job. */
+const TL_LAYER_MAX_PPB = 0.15;
+/** Redraw the cached TL bitmap this long after the view stops moving… */
+const TL_LAYER_DEBOUNCE_MS = 150;
+/** …but at least this often during a long continuous pan/zoom. */
+const TL_LAYER_MAX_WAIT_MS = 400;
 
 /** Props for the {@link WebCartographerMapViewer} planning-board surface. */
 export interface MapDrawingProps {
@@ -570,8 +590,8 @@ export function WebCartographerMapViewer({
   // relative pixel coordinates of the cursor.
   const [hoveredPointTooltip, setHoveredPointTooltip] = useState<HoveredPointTooltip | null>(null);
   // Live cursor world position kept in a ref so the per-frame draw can
-  // read it without forcing the projectedSegments memo to re-run on every
-  // mousemove. Set to `null` whenever the cursor is outside the canvas.
+  // read it without forcing a re-render on every mousemove. Set to `null`
+  // whenever the cursor is outside the canvas.
   const cursorWorldRef = useRef<{ x: number; z: number } | null>(null);
   // Mirror the radiusFilter prop into a ref so the draw routine can
   // consult the latest value without becoming a memo dep.
@@ -776,37 +796,15 @@ export function WebCartographerMapViewer({
   );
 
   // ── Projected overlay data ───────────────────────────────────────────────
-  const projectedSegments = useMemo(() => {
-    if (!overlaySegments || overlaySegments.length === 0) {
-      return [] as Array<{
-        x1: number;
-        y1: number;
-        x2: number;
-        y2: number;
-        tlId: string;
-        kind?: "default" | "user";
-        color?: string;
-      }>;
-    }
-    const out: Array<{
-      x1: number;
-      y1: number;
-      x2: number;
-      y2: number;
-      tlId: string;
-      kind?: "default" | "user";
-      color?: string;
-    }> = [];
-    for (const s of overlaySegments) {
-      const a = projectWorld(s.x1, s.z1);
-      const b = projectWorld(s.x2, s.z2);
-      if (![a.x, a.y, b.x, b.y].every(Number.isFinite)) continue;
+  // Pan-independent per-segment metadata, so panning (which re-runs the
+  // projection below every frame) doesn't rebuild thousands of id strings.
+  const segmentMeta = useMemo(() => {
+    if (!overlaySegments) return [] as Array<{ tlId: string; color?: string }>;
+    return overlaySegments.map((s) => {
       const tlId = `${s.x1},${s.z1},${s.x2},${s.z2}`;
-      const color = segmentColors?.get(tlId);
-      out.push({ x1: a.x, y1: a.y, x2: b.x, y2: b.y, tlId, kind: s.kind, color });
-    }
-    return out;
-  }, [overlaySegments, projectWorld, segmentColors]);
+      return { tlId, color: segmentColors?.get(tlId) };
+    });
+  }, [overlaySegments, segmentColors]);
 
   const projectedPoints = useMemo(() => {
     if (!overlayPoints || overlayPoints.length === 0) {
@@ -950,6 +948,180 @@ export function WebCartographerMapViewer({
     }
     return out;
   }, [overlaySegments, projectedRoute]);
+
+  // ── TL projection (lazy, buffered) ───────────────────────────────────────
+  // Instead of re-projecting every TL on each React render (i.e. every pan
+  // pointermove), consumers ask for screen-space segments on demand.
+  //  - Candidates: indices of TLs with an endpoint inside the view padded by
+  //    TL_BUFFER_FRACTION per side. Rebuilt only when the view leaves that
+  //    buffer, zooms in far enough that it's mostly wasted, or data changes.
+  //  - Projection: candidates projected for one exact view, reused until the
+  //    view changes (so hover hit-tests on a still map cost nothing extra).
+  const tlCandidatesRef = useRef<{
+    source: WorldLineSegment[];
+    minX: number;
+    maxX: number;
+    minZ: number;
+    maxZ: number;
+    indices: number[];
+  } | null>(null);
+  const tlProjectionRef = useRef<{
+    cWx: number;
+    cWz: number;
+    ppb: number;
+    cw: number;
+    ch: number;
+    indices: number[];
+    meta: typeof segmentMeta;
+    highlighted: Set<number>;
+    segs: ProjectedTLSegment[];
+  } | null>(null);
+
+  const projectTLSegment = useCallback(
+    (i: number, cWx: number, cWz: number, ppb: number, cw: number, ch: number) => {
+      const s = overlaySegments?.[i];
+      const meta = segmentMeta[i];
+      if (!s || !meta) return null;
+      const x1 = (s.x1 - cWx) * ppb + cw / 2;
+      const y1 = (s.z1 - cWz) * ppb + ch / 2;
+      const x2 = (s.x2 - cWx) * ppb + cw / 2;
+      const y2 = (s.z2 - cWz) * ppb + ch / 2;
+      if (!Number.isFinite(x1 + y1 + x2 + y2)) return null;
+      const out: ProjectedTLSegment = {
+        x1,
+        y1,
+        x2,
+        y2,
+        index: i,
+        tlId: meta.tlId,
+        kind: s.kind,
+        color: meta.color,
+      };
+      return out;
+    },
+    [overlaySegments, segmentMeta],
+  );
+
+  const getProjectedSegments = useCallback(
+    (cWx: number, cWz: number, ppb: number, cw: number, ch: number): ProjectedTLSegment[] => {
+      const segs = overlaySegments;
+      if (!segs || segs.length === 0 || !(ppb > 0) || cw <= 0 || ch <= 0) {
+        return EMPTY_TL_SEGMENTS;
+      }
+      const marginBlocks = SEGMENT_VIEWPORT_MARGIN_PX / ppb;
+      const halfW = cw / 2 / ppb + marginBlocks;
+      const halfH = ch / 2 / ppb + marginBlocks;
+      const vMinX = cWx - halfW;
+      const vMaxX = cWx + halfW;
+      const vMinZ = cWz - halfH;
+      const vMaxZ = cWz + halfH;
+
+      let cand = tlCandidatesRef.current;
+      if (
+        !cand ||
+        cand.source !== segs ||
+        vMinX < cand.minX ||
+        vMaxX > cand.maxX ||
+        vMinZ < cand.minZ ||
+        vMaxZ > cand.maxZ ||
+        // Zoomed in far past the buffer it was built for.
+        cand.maxX - cand.minX > 4 * halfW * (1 + 2 * TL_BUFFER_FRACTION)
+      ) {
+        const padX = 2 * halfW * TL_BUFFER_FRACTION;
+        const padZ = 2 * halfH * TL_BUFFER_FRACTION;
+        const minX = vMinX - padX;
+        const maxX = vMaxX + padX;
+        const minZ = vMinZ - padZ;
+        const maxZ = vMaxZ + padZ;
+        const indices: number[] = [];
+        for (let i = 0; i < segs.length; i++) {
+          const s = segs[i];
+          if (
+            (s.x1 >= minX && s.x1 <= maxX && s.z1 >= minZ && s.z1 <= maxZ) ||
+            (s.x2 >= minX && s.x2 <= maxX && s.z2 >= minZ && s.z2 <= maxZ)
+          ) {
+            indices.push(i);
+          }
+        }
+        cand = { source: segs, minX, maxX, minZ, maxZ, indices };
+        tlCandidatesRef.current = cand;
+      }
+
+      const prev = tlProjectionRef.current;
+      if (
+        prev &&
+        prev.cWx === cWx &&
+        prev.cWz === cWz &&
+        prev.ppb === ppb &&
+        prev.cw === cw &&
+        prev.ch === ch &&
+        prev.indices === cand.indices &&
+        prev.meta === segmentMeta &&
+        prev.highlighted === highlightedSegmentIndices
+      ) {
+        return prev.segs;
+      }
+
+      const out: ProjectedTLSegment[] = [];
+      for (const i of cand.indices) {
+        const p = projectTLSegment(i, cWx, cWz, ppb, cw, ch);
+        if (p) out.push(p);
+      }
+      // Highlighted TLs are always drawn, even when far outside the buffer.
+      const { minX, maxX, minZ, maxZ } = cand;
+      for (const i of highlightedSegmentIndices) {
+        const s = segs[i];
+        if (!s) continue;
+        const inBuffer =
+          (s.x1 >= minX && s.x1 <= maxX && s.z1 >= minZ && s.z1 <= maxZ) ||
+          (s.x2 >= minX && s.x2 <= maxX && s.z2 >= minZ && s.z2 <= maxZ);
+        if (inBuffer) continue;
+        const p = projectTLSegment(i, cWx, cWz, ppb, cw, ch);
+        if (p) out.push(p);
+      }
+      tlProjectionRef.current = {
+        cWx,
+        cWz,
+        ppb,
+        cw,
+        ch,
+        indices: cand.indices,
+        meta: segmentMeta,
+        highlighted: highlightedSegmentIndices,
+        segs: out,
+      };
+      return out;
+    },
+    [overlaySegments, segmentMeta, highlightedSegmentIndices, projectTLSegment],
+  );
+
+  // ── Cached low-zoom TL layer ─────────────────────────────────────────────
+  // Below TL_LAYER_MAX_PPB nearly every TL is on screen, so even culled
+  // drawing (thousands of lines + portal dots) is too heavy to repeat every
+  // animation frame. The TLs are drawn once into an offscreen bitmap covering
+  // the view plus TL_BUFFER_FRACTION per side; frames in between just
+  // shift/scale that bitmap, and a debounced job redraws it for the new view.
+  const tlLayerRef = useRef<{
+    canvas: HTMLCanvasElement;
+    /** View the bitmap was rendered for. */
+    cWx: number;
+    cWz: number;
+    ppb: number;
+    /** Bitmap size in CSS px (view + padding). */
+    w: number;
+    h: number;
+    /** Inputs it was rendered from; any change forces an immediate redraw. */
+    source: WorldLineSegment[] | undefined;
+    meta: typeof segmentMeta;
+    skip: Set<number>;
+    tlStyle: string;
+    dpr: number;
+    cw: number;
+    ch: number;
+  } | null>(null);
+  const tlLayerDirtyRef = useRef(false);
+  const tlLayerTimerRef = useRef<number | null>(null);
+  const tlLayerPendingSinceRef = useRef<number | null>(null);
 
   // ── Redraw scheduler (rAF-coalesced) ─────────────────────────────────────
   const drawRef = useRef<() => void>(() => {});
@@ -1501,8 +1673,124 @@ export function WebCartographerMapViewer({
       }
       projectedClaimsRef.current = projected;
     }
+
+    // ── Translocator layer ────────────────────────────────────────────────
+    // Low zoom: blit the cached TL bitmap (redrawn by a debounced job) and
+    // only draw hover/highlight outlines live. Otherwise draw the buffered,
+    // viewport-culled TLs directly. The radius cull depends on the live
+    // cursor, so it always takes the direct path.
+    let tlSegments: ProjectedTLSegment[];
+    let tlDrawBase = true;
+    if (ppb < TL_LAYER_MAX_PPB && !radiusCull && overlaySegments && overlaySegments.length > 0) {
+      let layer = tlLayerRef.current;
+      const inputsChanged =
+        !layer ||
+        layer.source !== overlaySegments ||
+        layer.meta !== segmentMeta ||
+        layer.skip !== routeTLBaseSkipIndices ||
+        layer.tlStyle !== tlStyle ||
+        layer.dpr !== dpr ||
+        layer.cw !== cw ||
+        layer.ch !== ch;
+      if (inputsChanged || tlLayerDirtyRef.current) {
+        if (tlLayerTimerRef.current !== null) window.clearTimeout(tlLayerTimerRef.current);
+        tlLayerTimerRef.current = null;
+        tlLayerPendingSinceRef.current = null;
+        tlLayerDirtyRef.current = false;
+
+        const padX = Math.round(cw * TL_BUFFER_FRACTION);
+        const padY = Math.round(ch * TL_BUFFER_FRACTION);
+        const w = cw + 2 * padX;
+        const h = ch + 2 * padY;
+        const lcanvas = layer?.canvas ?? document.createElement("canvas");
+        // Assigning width/height also clears the bitmap.
+        lcanvas.width = Math.round(w * dpr);
+        lcanvas.height = Math.round(h * dpr);
+        const lctx = lcanvas.getContext("2d");
+        if (lctx) {
+          lctx.setTransform(dpr, 0, 0, dpr, 0, 0);
+          const segs: ProjectedTLSegment[] = [];
+          for (let i = 0; i < overlaySegments.length; i++) {
+            const p = projectTLSegment(i, cWx, cWz, ppb, w, h);
+            if (p) segs.push(p);
+          }
+          drawOverlaysScreenSpace(lctx, {
+            segments: segs,
+            points: [],
+            route: null,
+            connections: null,
+            hoveredSegmentIndex: null,
+            highlightedSegmentIndices: EMPTY_INDEX_SET,
+            routeTLBaseSkipIndices,
+            tlStyle,
+            traderStyle,
+            terminusStyle,
+            rapidsStyle,
+            landmarkStyle,
+            miscStyle,
+            viewport: { width: w, height: h },
+          });
+        }
+        layer = {
+          canvas: lcanvas,
+          cWx,
+          cWz,
+          ppb,
+          w,
+          h,
+          source: overlaySegments,
+          meta: segmentMeta,
+          skip: routeTLBaseSkipIndices,
+          tlStyle,
+          dpr,
+          cw,
+          ch,
+        };
+        tlLayerRef.current = layer;
+      } else if (layer && (layer.cWx !== cWx || layer.cWz !== cWz || layer.ppb !== ppb)) {
+        // View moved since the bitmap was drawn: (re)arm the debounced
+        // redraw, capped so a long drag still refreshes periodically.
+        const now = performance.now();
+        if (tlLayerPendingSinceRef.current === null) tlLayerPendingSinceRef.current = now;
+        if (tlLayerTimerRef.current !== null) window.clearTimeout(tlLayerTimerRef.current);
+        const wait = Math.max(
+          0,
+          Math.min(
+            TL_LAYER_DEBOUNCE_MS,
+            tlLayerPendingSinceRef.current + TL_LAYER_MAX_WAIT_MS - now,
+          ),
+        );
+        tlLayerTimerRef.current = window.setTimeout(() => {
+          tlLayerTimerRef.current = null;
+          tlLayerPendingSinceRef.current = null;
+          tlLayerDirtyRef.current = true;
+          scheduleRedraw();
+        }, wait);
+      }
+      if (layer) {
+        const k = ppb / layer.ppb;
+        const dx = (layer.cWx - cWx) * ppb + cw / 2 - (layer.w / 2) * k;
+        const dy = (layer.cWz - cWz) * ppb + ch / 2 - (layer.h / 2) * k;
+        octx.drawImage(layer.canvas, dx, dy, layer.w * k, layer.h * k);
+      }
+      tlDrawBase = false;
+      tlSegments = [];
+      if (hoveredSegmentIndex !== null) {
+        const p = projectTLSegment(hoveredSegmentIndex, cWx, cWz, ppb, cw, ch);
+        if (p) tlSegments.push(p);
+      }
+      for (const i of highlightedSegmentIndices) {
+        if (i === hoveredSegmentIndex) continue;
+        const p = projectTLSegment(i, cWx, cWz, ppb, cw, ch);
+        if (p) tlSegments.push(p);
+      }
+    } else {
+      tlSegments = getProjectedSegments(cWx, cWz, ppb, cw, ch);
+    }
+
     drawOverlaysScreenSpace(octx, {
-      segments: projectedSegments,
+      segments: tlSegments,
+      drawSegmentBase: tlDrawBase,
       points: projectedPoints,
       route: projectedRoute,
       connections: projectedConnections,
@@ -1516,6 +1804,7 @@ export function WebCartographerMapViewer({
       landmarkStyle,
       miscStyle,
       radiusCull,
+      viewport: { width: cw, height: ch },
     });
 
     // Subtle outline showing the active radius. Drawn after the TL
@@ -1777,7 +2066,8 @@ export function WebCartographerMapViewer({
     containerSize.w,
     containerSize.h,
     currentZoomLevel,
-    projectedSegments,
+    getProjectedSegments,
+    projectTLSegment,
     projectedPoints,
     projectedRoute,
     projectedConnections,
@@ -1831,6 +2121,9 @@ export function WebCartographerMapViewer({
       }
       if (fetchTimeoutRef.current != null) {
         window.clearTimeout(fetchTimeoutRef.current);
+      }
+      if (tlLayerTimerRef.current != null) {
+        window.clearTimeout(tlLayerTimerRef.current);
       }
     };
   }, []);
@@ -2187,7 +2480,21 @@ export function WebCartographerMapViewer({
       // cursor position — redraw every mousemove so the filter follows.
       if (radiusFilterRef.current) scheduleRedraw();
 
-      // Hover-on-segment hit test in screen space.
+      // Hover-on-segment hit test in screen space. Skipped during an actual
+      // pan (the TL under the cursor changes every frame and can't be
+      // clicked anyway — the post-drag click is suppressed).
+      const viewW = containerRef.current?.clientWidth ?? 0;
+      const viewH = containerRef.current?.clientHeight ?? 0;
+      const isPanning = dragging && dragMaxDistRef.current > 4;
+      const projectedSegments = isPanning
+        ? EMPTY_TL_SEGMENTS
+        : getProjectedSegments(
+            centerWorldXRef.current,
+            centerWorldZRef.current,
+            pixelsPerBlockRef.current,
+            viewW,
+            viewH,
+          );
       if (projectedSegments.length > 0) {
         const threshold = 8;
         const thresholdSq = threshold * threshold;
@@ -2200,18 +2507,21 @@ export function WebCartographerMapViewer({
         const radSqScreen = filt ? (filt.radiusBlocks * ppb) ** 2 : 0;
         const curScreen = cur
           ? {
-              x:
-                (cur.x - centerWorldXRef.current) * ppb +
-                (containerRef.current?.clientWidth ?? 0) / 2,
-              y:
-                (cur.z - centerWorldZRef.current) * ppb +
-                (containerRef.current?.clientHeight ?? 0) / 2,
+              x: (cur.x - centerWorldXRef.current) * ppb + viewW / 2,
+              y: (cur.z - centerWorldZRef.current) * ppb + viewH / 2,
             }
           : null;
         let best = -1;
         let bestDistSq = Infinity;
-        for (let i = 0; i < projectedSegments.length; i++) {
-          const seg = projectedSegments[i];
+        for (const seg of projectedSegments) {
+          // Mirror the draw-time viewport cull: TLs with no endpoint on
+          // screen aren't drawn, so they aren't hoverable either.
+          if (
+            !highlightedSegmentIndices.has(seg.index) &&
+            !segmentHasEndpointInView(seg, viewW, viewH)
+          ) {
+            continue;
+          }
           if (filt && curScreen) {
             if (!filt.alwaysShowTLIds.has(seg.tlId)) {
               const dx1 = seg.x1 - curScreen.x;
@@ -2240,7 +2550,7 @@ export function WebCartographerMapViewer({
           const dsq = ddx * ddx + ddy * ddy;
           if (dsq < thresholdSq && dsq < bestDistSq) {
             bestDistSq = dsq;
-            best = i;
+            best = seg.index;
           }
         }
         setHoveredSegmentIndex(best === -1 ? null : best);
@@ -2336,7 +2646,8 @@ export function WebCartographerMapViewer({
     },
     [
       dragging,
-      projectedSegments,
+      getProjectedSegments,
+      highlightedSegmentIndices,
       projectedPoints,
       hoveredPointTooltip,
       claimMarkingEnabled,

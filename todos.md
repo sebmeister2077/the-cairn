@@ -27,7 +27,8 @@
 - [x] add a global library for groupings
 - [x] Improving marking TL links as elk friendly, either with manual linking or with batch marking (mark a whole TL group as elk friendly)
 
-
+- [x] Only display TLs in current view, not all
+- [] fix hover coordinate container styles for webmap
 
 # Ways to monetize
 

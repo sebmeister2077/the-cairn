@@ -11,21 +11,31 @@ import {
 import { rgbaFromHex } from "@/lib/color";
 import type { ProjectedPointMarker, RouteOverlay } from "@/components/tops-map-viewer/MapViewer";
 
+export interface ProjectedTLSegment {
+  x1: number;
+  y1: number;
+  x2: number;
+  y2: number;
+  /** Index into the caller's source segment list. `hoveredSegmentIndex`,
+   *  `highlightedSegmentIndices` and `routeTLBaseSkipIndices` refer to this,
+   *  so `segments` may be any subset (e.g. only the TLs near the view). */
+  index: number;
+  /** Canonical TL id (`${x1},${z1},${x2},${z2}`) used by the radius
+   *  cull's `alwaysShowTLIds` lookup. */
+  tlId: string;
+  kind?: "default" | "user";
+  /** Optional per-segment color override (hex like `#a855f7`). When set,
+   *  the segment skips the default purple/blue pass and is drawn with this
+   *  color (and a derived translucent glow) instead. */
+  color?: string;
+}
+
 export interface OverlayDrawArgs {
-  segments: Array<{
-    x1: number;
-    y1: number;
-    x2: number;
-    y2: number;
-    /** Canonical TL id (`${x1},${z1},${x2},${z2}`) used by the radius
-     *  cull's `alwaysShowTLIds` lookup. */
-    tlId: string;
-    kind?: "default" | "user";
-    /** Optional per-segment color override (hex like `#a855f7`). When set,
-     *  the segment skips the default purple/blue pass and is drawn with this
-     *  color (and a derived translucent glow) instead. */
-    color?: string;
-  }>;
+  segments: ProjectedTLSegment[];
+  /** When false, TL segments only get their hover/highlight outlines; the
+   *  glow/line/portal-dot base pass is assumed to come from elsewhere (e.g. a
+   *  cached bitmap). Defaults to true. */
+  drawSegmentBase?: boolean;
   points: ProjectedPointMarker[];
   route: {
     tlSegs: Array<{ x1: number; y1: number; x2: number; y2: number }>;
@@ -72,6 +82,80 @@ export interface OverlayDrawArgs {
     radiusScreen: number;
     alwaysShowTLIds: ReadonlySet<string>;
   } | null;
+  /**
+   * Optional viewport size (screen px). When set, segments with neither
+   * endpoint inside the viewport (see {@link segmentHasEndpointInView}) are
+   * skipped. Highlighted segments are always kept.
+   */
+  viewport?: { width: number; height: number } | null;
+}
+
+/** Screen-px slack around the viewport so portal dots straddling the edge still render. */
+export const SEGMENT_VIEWPORT_MARGIN_PX = 12;
+
+/** CSS-px half-extent of a TL endpoint sprite (glyphs reach ~5.3px at zoom 1). */
+const ENDPOINT_SPRITE_HALF = 8;
+const endpointSprites = new Map<string, HTMLCanvasElement>();
+
+/**
+ * Draws both endpoints of each segment with the `drawTLEndpoint` glyph. The
+ * glyph is identical for a given style/colour/scale, so it's rendered once
+ * into a sprite and stamped with `drawImage` — far cheaper than rebuilding
+ * vector paths (e.g. spirals) for thousands of endpoints.
+ */
+function stampTLEndpoints(
+  ctx: CanvasRenderingContext2D,
+  segs: ProjectedTLSegment[],
+  style: string,
+  color: string,
+): void {
+  if (segs.length === 0) return;
+  const scale = ctx.getTransform().a || 1;
+  const key = `${style}|${color}|${scale}`;
+  let sprite = endpointSprites.get(key);
+  if (!sprite) {
+    const px = Math.ceil(ENDPOINT_SPRITE_HALF * 2 * scale);
+    const canvas = document.createElement("canvas");
+    canvas.width = px;
+    canvas.height = px;
+    const sctx = canvas.getContext("2d");
+    if (!sctx) {
+      // `drawTLEndpoint` divides radii by `zoom`; 1 keeps them in CSS px.
+      for (const s of segs) {
+        drawTLEndpoint(ctx, s.x1, s.y1, 1, style as never, color);
+        drawTLEndpoint(ctx, s.x2, s.y2, 1, style as never, color);
+      }
+      return;
+    }
+    sctx.setTransform(scale, 0, 0, scale, 0, 0);
+    drawTLEndpoint(sctx, ENDPOINT_SPRITE_HALF, ENDPOINT_SPRITE_HALF, 1, style as never, color);
+    endpointSprites.set(key, canvas);
+    sprite = canvas;
+  }
+  const size = sprite.width / scale;
+  // Snap to device pixels so the sprite isn't resampled (blurred).
+  const snap = (v: number) => Math.round((v - ENDPOINT_SPRITE_HALF) * scale) / scale;
+  for (const s of segs) {
+    ctx.drawImage(sprite, snap(s.x1), snap(s.y1), size, size);
+    ctx.drawImage(sprite, snap(s.x2), snap(s.y2), size, size);
+  }
+}
+
+/** True when at least one endpoint of a screen-space segment lies inside the viewport. */
+export function segmentHasEndpointInView(
+  s: { x1: number; y1: number; x2: number; y2: number },
+  width: number,
+  height: number,
+  margin: number = SEGMENT_VIEWPORT_MARGIN_PX,
+): boolean {
+  const minX = -margin;
+  const minY = -margin;
+  const maxX = width + margin;
+  const maxY = height + margin;
+  return (
+    (s.x1 >= minX && s.x1 <= maxX && s.y1 >= minY && s.y1 <= maxY) ||
+    (s.x2 >= minX && s.x2 <= maxX && s.y2 >= minY && s.y2 <= maxY)
+  );
 }
 
 /**
@@ -89,6 +173,7 @@ export interface OverlayDrawArgs {
 export function drawOverlaysScreenSpace(ctx: CanvasRenderingContext2D, args: OverlayDrawArgs): void {
   const {
     segments,
+    drawSegmentBase = true,
     points,
     route,
     connections,
@@ -102,28 +187,38 @@ export function drawOverlaysScreenSpace(ctx: CanvasRenderingContext2D, args: Ove
     landmarkStyle,
     miscStyle,
     radiusCull,
+    viewport,
   } = args;
 
   if (segments.length === 0 && points.length === 0 && !route && !connections) return;
 
-  // Pre-compute the cursor-radius cull set: segments whose `tlId` is not
-  // in `alwaysShowTLIds` and whose endpoints are both outside the radius
-  // get skipped in every pass below (line/glow/hover/highlight/dots).
-  let cullSkipIndices: Set<number> | null = null;
-  if (radiusCull && segments.length > 0) {
-    cullSkipIndices = new Set<number>();
-    const { cursorX, cursorY, radiusScreen, alwaysShowTLIds } = radiusCull;
-    const radSq = radiusScreen * radiusScreen;
+  // Pre-compute the cull mask (1 = skip) applied in every pass below
+  // (line/glow/hover/highlight/dots):
+  //  - viewport: neither endpoint on screen (highlighted segments exempt);
+  //  - cursor radius: `tlId` not in `alwaysShowTLIds` and both endpoints
+  //    outside the radius.
+  let cullSkip: Uint8Array | null = null;
+  if ((radiusCull || viewport) && segments.length > 0) {
+    cullSkip = new Uint8Array(segments.length);
+    const radSq = radiusCull ? radiusCull.radiusScreen * radiusCull.radiusScreen : 0;
     for (let i = 0; i < segments.length; i++) {
       const s = segments[i];
-      if (alwaysShowTLIds.has(s.tlId)) continue;
-      const dx1 = s.x1 - cursorX;
-      const dy1 = s.y1 - cursorY;
+      if (
+        viewport &&
+        !highlightedSegmentIndices.has(s.index) &&
+        !segmentHasEndpointInView(s, viewport.width, viewport.height)
+      ) {
+        cullSkip[i] = 1;
+        continue;
+      }
+      if (!radiusCull || radiusCull.alwaysShowTLIds.has(s.tlId)) continue;
+      const dx1 = s.x1 - radiusCull.cursorX;
+      const dy1 = s.y1 - radiusCull.cursorY;
       if (dx1 * dx1 + dy1 * dy1 <= radSq) continue;
-      const dx2 = s.x2 - cursorX;
-      const dy2 = s.y2 - cursorY;
+      const dx2 = s.x2 - radiusCull.cursorX;
+      const dy2 = s.y2 - radiusCull.cursorY;
       if (dx2 * dx2 + dy2 * dy2 <= radSq) continue;
-      cullSkipIndices.add(i);
+      cullSkip[i] = 1;
     }
   }
 
@@ -147,10 +242,14 @@ export function drawOverlaysScreenSpace(ctx: CanvasRenderingContext2D, args: Ove
     const userSegs: typeof segments = [];
     /** Per-color buckets for `color`-overridden segments. */
     const colorBuckets = new Map<string, typeof segments>();
+    let hoveredSeg: ProjectedTLSegment | null = null;
+    const highlightSegs: ProjectedTLSegment[] = [];
     for (let i = 0; i < segments.length; i++) {
-      if (routeTLBaseSkipIndices.has(i)) continue;
-      if (cullSkipIndices?.has(i)) continue;
+      if (cullSkip?.[i]) continue;
       const s = segments[i];
+      if (s.index === hoveredSegmentIndex) hoveredSeg = s;
+      else if (highlightedSegmentIndices.has(s.index)) highlightSegs.push(s);
+      if (!drawSegmentBase || routeTLBaseSkipIndices.has(s.index)) continue;
       if (s.color) {
         let bucket = colorBuckets.get(s.color);
         if (!bucket) {
@@ -186,12 +285,8 @@ export function drawOverlaysScreenSpace(ctx: CanvasRenderingContext2D, args: Ove
       drawPass(segs, rgbaFromHex(hex, 0.95), rgbaFromHex(hex, 0.45));
     }
 
-    if (
-      hoveredSegmentIndex !== null &&
-      segments[hoveredSegmentIndex] &&
-      !cullSkipIndices?.has(hoveredSegmentIndex)
-    ) {
-      const s = segments[hoveredSegmentIndex];
+    if (hoveredSeg) {
+      const s = hoveredSeg;
       ctx.strokeStyle = hoverLineColor;
       ctx.lineWidth = baseWidth * 1.6;
       ctx.beginPath();
@@ -199,39 +294,23 @@ export function drawOverlaysScreenSpace(ctx: CanvasRenderingContext2D, args: Ove
       ctx.lineTo(s.x2, s.y2);
       ctx.stroke();
     }
-    if (highlightedSegmentIndices.size > 0) {
+    if (highlightSegs.length > 0) {
       ctx.strokeStyle = hoverLineColor;
       ctx.lineWidth = baseWidth * 1.6;
       ctx.beginPath();
-      for (const idx of highlightedSegmentIndices) {
-        if (idx === hoveredSegmentIndex) continue;
-        if (cullSkipIndices?.has(idx)) continue;
-        const s = segments[idx];
-        if (!s) continue;
+      for (const s of highlightSegs) {
         ctx.moveTo(s.x1, s.y1);
         ctx.lineTo(s.x2, s.y2);
       }
       ctx.stroke();
     }
 
-    // Portal-dot endpoints. `drawTLEndpoint` was authored for the
-    // image-space MapViewer canvas and divides its radius by the supplied
-    // `zoom` to keep dots a constant on-screen size; we pass 1 so radii are
-    // already in CSS pixels.
-    for (const s of defaultSegs) {
-      drawTLEndpoint(ctx, s.x1, s.y1, 1, tlStyle as never, portalOuter);
-      drawTLEndpoint(ctx, s.x2, s.y2, 1, tlStyle as never, portalOuter);
-    }
-    for (const s of userSegs) {
-      drawTLEndpoint(ctx, s.x1, s.y1, 1, tlStyle as never, userPortalOuter);
-      drawTLEndpoint(ctx, s.x2, s.y2, 1, tlStyle as never, userPortalOuter);
-    }
+    // Portal-dot endpoints, stamped from a pre-rendered sprite per
+    // style/colour (see `stampTLEndpoints`).
+    stampTLEndpoints(ctx, defaultSegs, tlStyle, portalOuter);
+    stampTLEndpoints(ctx, userSegs, tlStyle, userPortalOuter);
     for (const [hex, segs] of colorBuckets) {
-      const dot = rgbaFromHex(hex, 0.95);
-      for (const s of segs) {
-        drawTLEndpoint(ctx, s.x1, s.y1, 1, tlStyle as never, dot);
-        drawTLEndpoint(ctx, s.x2, s.y2, 1, tlStyle as never, dot);
-      }
+      stampTLEndpoints(ctx, segs, tlStyle, rgbaFromHex(hex, 0.95));
     }
   }
 
