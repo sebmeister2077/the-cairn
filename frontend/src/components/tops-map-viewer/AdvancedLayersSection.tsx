@@ -147,13 +147,13 @@ export const AdvancedLayersSection = memo(function AdvancedLayersSection({
         </Button>
       )}
       {showAdvancedMapOptions && (
-        <div className="flex items-center gap-2 rounded-md border px-3 py-2 text-sm">
+        <div className="flex flex-wrap items-center gap-2 rounded-md border px-3 py-2 text-sm">
           <Switch
             checked={showOceans}
             onCheckedChange={setShowOceans}
             aria-label={t("topsMap.showOceansOverlay")}
           />
-          <Label>{t("topsMap.oceans")}</Label>
+          <Label className="max-w-[calc(100%-3rem)]">{t("topsMap.oceans")}</Label>
           <span className="text-xs text-muted-foreground ml-2">
             {t("topsMap.totalCount", { count: OCEANS_TOTAL_COUNT.toLocaleString() })}
           </span>
@@ -210,13 +210,13 @@ export const AdvancedLayersSection = memo(function AdvancedLayersSection({
         onOpacityChange={setAuctionOpacity}
       />
       {showAdvancedMapOptions && hasAccount && (
-        <div className="flex items-center gap-2 rounded-md border px-3 py-2 text-sm">
+        <div className="flex flex-wrap items-center gap-2 rounded-md border px-3 py-2 text-sm">
           <Switch
             checked={showRecordedBrokenTLs}
             onCheckedChange={setShowRecordedBrokenTLs}
             aria-label={t("topsMap.showRecordedBrokenTLsOverlay")}
           />
-          <Label>{t("topsMap.showRecordedBrokenTLs")}</Label>
+          <Label className="max-w-[calc(100%-3rem)]">{t("topsMap.showRecordedBrokenTLs")}</Label>
           <span className="text-xs text-muted-foreground ml-2">
             {t("topsMap.recordedBrokenTLsFound")}{" "}
             <span className="font-medium text-foreground">
@@ -227,13 +227,13 @@ export const AdvancedLayersSection = memo(function AdvancedLayersSection({
       )}
       {showAdvancedMapOptions && <RapidsControl />}
       {showAdvancedMapOptions && (
-        <div className="flex items-center gap-2 rounded-md border px-3 py-2 text-sm">
+        <div className="flex flex-wrap items-center gap-2 rounded-md border px-3 py-2 text-sm">
           <Switch
             checked={showTraderClaims}
             onCheckedChange={setShowTraderClaims}
             aria-label={t("topsMap.showTraderClaimsOverlay")}
           />
-          <Label>{t("topsMap.showTraderClaims")}</Label>
+          <Label className="max-w-[calc(100%-3rem)]">{t("topsMap.showTraderClaims")}</Label>
           <span className="text-xs text-muted-foreground ml-2">
             {t("topsMap.traderClaimsFound")}{" "}
             <span className="font-medium text-foreground">

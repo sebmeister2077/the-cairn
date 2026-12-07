@@ -116,7 +116,7 @@ export const LayersSection = memo(function LayersSection({
             onCheckedChange={setShowTranslocators}
             aria-label={t("topsMap.showTranslocatorOverlay")}
           />
-          <Label>{t("topsMap.showTranslocators")}</Label>
+          <Label className="max-w-[calc(100%-3rem)]">{t("topsMap.showTranslocators")}</Label>
           <span className="text-xs text-muted-foreground ml-2">
             {t("topsMap.translocatorsFound")}{" "}
             <span className="font-medium text-foreground">
@@ -129,13 +129,13 @@ export const LayersSection = memo(function LayersSection({
             </span>
           </span>
         </div>
-        <div className="flex items-center gap-2 rounded-md border px-3 py-2 text-sm">
+        <div className="flex flex-wrap items-center gap-2 rounded-md border px-3 py-2 text-sm">
           <Switch
             checked={showElkConnections}
             onCheckedChange={setShowElkConnections}
             aria-label={t("topsMap.emphasizeElkConnectionsOverlay")}
           />
-          <Label>{t("topsMap.emphasizeElkConnections")}</Label>
+          <Label className="max-w-[calc(100%-3rem)]">{t("topsMap.emphasizeElkConnections")}</Label>
           <span className="text-xs text-muted-foreground ml-2">
             {t("topsMap.elkConnectionCount", {
               count: elkConnectionCount.toLocaleString(),
@@ -143,13 +143,15 @@ export const LayersSection = memo(function LayersSection({
           </span>
         </div>
         {/* {!usingWebCartographer && ( */}
-        <div className="flex items-center gap-2 rounded-md border px-3 py-2 text-sm">
+        <div className="flex flex-wrap items-center gap-2 rounded-md border px-3 py-2 text-sm">
           <Switch
             checked={showRecentlyAddedTLs}
             onCheckedChange={toggleShowRecentlyAddedTLs}
             aria-label={t("topsMap.emphasizeRecentlyAddedTranslocators")}
           />
-          <Label>{t("topsMap.emphasizeRecentlyAddedTls", { days: 14 })}</Label>
+          <Label className="max-w-[calc(100%-3rem)]">
+            {t("topsMap.emphasizeRecentlyAddedTls", { days: 14 })}
+          </Label>
           <span className="text-xs text-muted-foreground ml-2">
             {t("topsMap.recentCount", { count: recentTLCount.toLocaleString() })}
           </span>
@@ -159,39 +161,39 @@ export const LayersSection = memo(function LayersSection({
           editingGrouping={editingGrouping}
           setEditingGroupingId={setEditingGroupingId}
         />
-        <div className="flex items-center gap-2 rounded-md border px-3 py-2 text-sm">
+        <div className="flex flex-wrap items-center gap-2 rounded-md border px-3 py-2 text-sm">
           <Switch
             checked={showLandmarks}
             onCheckedChange={setShowLandmarks}
             aria-label={t("topsMap.showLandmarksOverlay")}
           />
-          <Label>{t("topsMap.showLandmarks")}</Label>
+          <Label className="max-w-[calc(100%-3rem)]">{t("topsMap.showLandmarks")}</Label>
           <span className="text-xs text-muted-foreground ml-2">
             {t("topsMap.landmarksFound")}{" "}
             <span className="font-medium text-foreground">{landmarkCount.toLocaleString()}</span>
           </span>
         </div>
         {miscCount > 0 && (
-          <div className="flex items-center gap-2 rounded-md border px-3 py-2 text-sm">
+          <div className="flex flex-wrap items-center gap-2 rounded-md border px-3 py-2 text-sm">
             <Switch
               checked={showMisc}
               onCheckedChange={setShowMisc}
               aria-label={t("topsMap.showMiscOverlay")}
             />
-            <Label>{t("topsMap.showMisc")}</Label>
+            <Label className="max-w-[calc(100%-3rem)]">{t("topsMap.showMisc")}</Label>
             <span className="text-xs text-muted-foreground ml-2">
               {t("topsMap.miscFound")}{" "}
               <span className="font-medium text-foreground">{miscCount.toLocaleString()}</span>
             </span>
           </div>
         )}
-        <div className="flex items-center gap-2 rounded-md border px-3 py-2 text-sm">
+        <div className="flex flex-wrap items-center gap-2 rounded-md border px-3 py-2 text-sm">
           <Switch
             checked={showTerminus}
             onCheckedChange={setShowTerminus}
             aria-label={t("topsMap.showTerminusTeleportersOverlay")}
           />
-          <Label>{t("topsMap.showTerminusTeleporters")}</Label>
+          <Label className="max-w-[calc(100%-3rem)]">{t("topsMap.showTerminusTeleporters")}</Label>
           <span className="text-xs text-muted-foreground ml-2">
             {t("topsMap.terminusMapped")}{" "}
             <span className="font-medium text-foreground">{terminusCount.toLocaleString()}</span>
@@ -199,13 +201,13 @@ export const LayersSection = memo(function LayersSection({
         </div>
         {tradersLoaded && (
           <div className={cn("flex flex-col rounded-md border px-3 py-2 text-sm")}>
-            <div className="flex items-center gap-2">
+            <div className="flex flex-wrap items-center gap-2">
               <Switch
                 checked={showTraders}
                 onCheckedChange={setShowTraders}
                 aria-label={t("topsMap.showTradersOverlay")}
               />
-              <Label>{t("topsMap.showTraders")}</Label>
+              <Label className="max-w-[calc(100%-3rem)]">{t("topsMap.showTraders")}</Label>
               <span className="text-xs text-muted-foreground ml-2">
                 {t("topsMap.tradersMapped")}{" "}
                 <span className="font-medium text-foreground">{traderCount.toLocaleString()}</span>

@@ -21,6 +21,7 @@ import { BoardsPanel } from "./BoardsPanel";
 import { BlueprintLibrary } from "./BlueprintLibrary";
 import { LayersPanel } from "./LayersPanel";
 import { PromptDialog } from "./PromptDialog";
+import { usePlanningBoardAvailable } from "./usePlanningBoardAvailable";
 
 export function MapDrawingUi({ worldKey }: { worldKey: string | null }) {
   const dispatch = useAppDispatch();
@@ -42,6 +43,15 @@ export function MapDrawingUi({ worldKey }: { worldKey: string | null }) {
   // The bottom board toolbar hides independently of the map's overlay-controls
   // declutter toggle, so users can clear either without losing the other.
   const boardControlsCollapsed = useAppSelector((s) => s.mapView.boardControlsCollapsed);
+  const available = usePlanningBoardAvailable();
+
+  // Leaving drawing / paste mode when the screen gets too narrow, so the map
+  // doesn't keep a "draw" cursor with no visible controls to turn it off.
+  useEffect(() => {
+    if (available) return;
+    if (pasteId) dispatch(drawingActions.cancelPaste());
+    if (drawingMode) dispatch(drawingActions.setDrawingMode(false));
+  }, [available, drawingMode, pasteId, dispatch]);
 
   // Keyboard: undo/redo while drawing; Esc cancels paste mode.
   useEffect(() => {
@@ -71,6 +81,8 @@ export function MapDrawingUi({ worldKey }: { worldKey: string | null }) {
     window.addEventListener("keydown", onKey);
     return () => window.removeEventListener("keydown", onKey);
   }, [drawingMode, pasteId, canUndo, canRedo, dispatch]);
+
+  if (!available) return null;
 
   const textDialog = (
     <PromptDialog

@@ -318,6 +318,10 @@ interface WebCartographerMapViewerProps {
    * background imagery (oceans) only shows through unexplored cells.
    */
   overlayAbove?: React.ReactNode;
+  /** Screen-space content rendered inside the canvas container (not
+   *  pan/zoom-transformed), e.g. a center crosshair that must line up with
+   *  the canvas rather than the whole viewer including its toolbar. */
+  viewportOverlay?: React.ReactNode;
   overlayRenderAbove?: (info: {
     zoom: number;
     imgNatural: { w: number; h: number };
@@ -394,6 +398,7 @@ export function WebCartographerMapViewer({
   centerTarget = null,
   onViewportChange,
   overlay,
+  viewportOverlay,
   overlayRender,
   overlayAbove,
   overlayRenderAbove,
@@ -3042,6 +3047,7 @@ export function WebCartographerMapViewer({
           </div>
         )}
         <canvas ref={overlayCanvasRef} className="absolute inset-0 pointer-events-none" />
+        {viewportOverlay}
         <WebmapHoverDisplay
           hoverCoords={hoverCoords}
           centerWorldX={centerWorldX}

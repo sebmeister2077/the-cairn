@@ -351,6 +351,10 @@ interface MapViewerProps {
    * default so individual children can attach click handlers.
    */
   overlay?: React.ReactNode;
+  /** Screen-space content rendered inside the canvas container (not
+   *  pan/zoom-transformed), e.g. a center crosshair that must line up with
+   *  the canvas rather than the whole viewer including its toolbar. */
+  viewportOverlay?: React.ReactNode;
   /**
    * Render-prop variant of {@link overlay}. Receives the current internal
    * zoom along with the image-natural dimensions so consumers can size
@@ -460,6 +464,7 @@ export function MapViewer({
   initialView,
   centerTarget = null,
   overlay,
+  viewportOverlay,
   overlayRender,
   interactionsLocked = false,
   showTLLegend = false,
@@ -2353,6 +2358,7 @@ export function MapViewer({
         {overlayPoints && overlayPoints.length > 0 && (
           <canvas ref={labelsCanvasRef} className="absolute inset-0 pointer-events-none" />
         )}
+        {viewportOverlay}
         {hoverCoords && (
           <div className="absolute bottom-2 right-2 rounded bg-black/70 px-2.5 py-1 text-xs font-mono text-white pointer-events-none">
             X: {hoverCoords.x} &nbsp; Z: {hoverCoords.z}

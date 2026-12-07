@@ -28,6 +28,11 @@
 - [x] Improving marking TL links as elk friendly, either with manual linking or with batch marking (mark a whole TL group as elk friendly)
 
 - [x] Only display TLs in current view, not all
+- [] Increase rapids radius to 100k
+- [] Export Forestry & Fauna areas
+- [] Show preview overlay item count before toggling it on
+
+
 
 # Ways to monetize
 

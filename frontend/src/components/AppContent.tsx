@@ -982,7 +982,8 @@ export function AppContent() {
         tabIndex={-1}
         className={cn(
           "container mx-auto px-4 py-6 max-w-6xl flex-1 w-full outline-none",
-          // isTopsPage && "max-w-6xl",
+          // The TOPS map uses a sidebar + map layout that benefits from the extra width.
+          isTopsPage && "max-w-12xl",
           isToolsPage && "max-w-8xl",
         )}
       >

@@ -69,7 +69,7 @@ import {
 import { AdminResolutionPanel } from "@/components/admin/AdminResolutionPanel";
 import { MaintenanceChip } from "@/components/other/MaintenanceChip";
 import { Button } from "@/components/ui/button";
-import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
+import { Card, CardContent } from "@/components/ui/card";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import {
@@ -193,6 +193,7 @@ import { WebCartographerMapViewer } from "@/components/tops-map/WebCartographerM
 import { WCOfficialDownDialog } from "@/components/tops-map/WCOfficialDownDialog";
 import { useDrawingViewerProps } from "@/components/tops-map/drawing/useDrawingViewerProps";
 import { MapDrawingUi } from "@/components/tops-map/drawing/MapDrawingUi";
+import { usePlanningBoardAvailable } from "@/components/tops-map/drawing/usePlanningBoardAvailable";
 import { useTranslation } from "@/lib/i18n";
 import { RoutePlannerPanel } from "@/components/tops-map/RoutePlannerPanel";
 import { SiteFinderPanel } from "@/components/tops-map/site-search/SiteFinderPanel";
@@ -229,6 +230,7 @@ export function TOPSMapViewPage() {
   const effectiveTileFormat = useMemo(() => inferWCTileFormat(effectiveWcUrl), [effectiveWcUrl]);
   // Planning-board drawing surface: bridges the `drawing` slice to the viewer.
   const drawingProps = useDrawingViewerProps();
+  const planningBoardAvailable = usePlanningBoardAvailable();
   const [searchParams, setSearchParams] = useSearchParams();
 
   // Snapshot the URL params present on first render. They are *not* the
@@ -353,10 +355,7 @@ export function TOPSMapViewPage() {
     [dispatch],
   );
   const showMisc = useAppSelector((s) => s.mapView.showMisc);
-  const setShowMisc = useCallback(
-    (next: boolean) => dispatch(setShowMiscAction(next)),
-    [dispatch],
-  );
+  const setShowMisc = useCallback((next: boolean) => dispatch(setShowMiscAction(next)), [dispatch]);
   const showTerminus = useAppSelector((s) => s.mapView.showTerminus);
   const setShowTerminus = useCallback(
     (next: boolean) => dispatch(setShowTerminusAction(next)),
@@ -411,9 +410,7 @@ export function TOPSMapViewPage() {
   // latest bounds without a re-render so we can seed the state when the layer
   // is toggled on without an intervening pan.
   const viewportBoundsRef = useRef<RapidsViewport | null>(null);
-  const [brokenTLViewportBounds, setBrokenTLViewportBounds] = useState<RapidsViewport | null>(
-    null,
-  );
+  const [brokenTLViewportBounds, setBrokenTLViewportBounds] = useState<RapidsViewport | null>(null);
   // Seed / clear the culling bounds when the broken-TL layer toggles on.
   useEffect(() => {
     if (recordedBrokenTLsVisible && viewportBoundsRef.current) {
@@ -2087,7 +2084,9 @@ export function TOPSMapViewPage() {
   );
   const siteMasks = siteSearch.result?.masks ?? [];
   const siteLayerVisible =
-    !previewActive && (siteSearchOpen || siteAnchors.length > 0) && (siteMasks.length > 0 || siteAnchors.length > 0);
+    !previewActive &&
+    (siteSearchOpen || siteAnchors.length > 0) &&
+    (siteMasks.length > 0 || siteAnchors.length > 0);
   useEffect(() => {
     if (!sitePickAnchor) return;
     const onKey = (e: KeyboardEvent) => {
@@ -2141,71 +2140,101 @@ export function TOPSMapViewPage() {
           : undefined
       }
     >
-      {!isFullscreen && (
-        <CardHeader>
-          <CardTitle className="flex flex-wrap items-center gap-2">
-            <h1>{t("topsMap.viewerTitle")}</h1>
-            <MaintenanceChip component="tops_map_viewer" />
-          </CardTitle>
-          {/* <p className="text-sm text-muted-foreground">{t("topsMap.viewerDescription")}</p> */}
-        </CardHeader>
-      )}
-      <CardContent className={isFullscreen ? "absolute inset-0 p-0" : "grid grid-cols-1 gap-4"}>
-        {!isFullscreen && (
-          <>
-            <MapSourceStatus
-              status={wcConnectionStatus}
-              statusCode={wcUpstreamStatus}
-              backupTakenAt={wcBackupTakenAt ?? null}
-            />
-            <div className="flex flex-wrap items-center gap-x-3 gap-y-2 rounded-lg border bg-muted/30 p-2">
-              {loading && !usingWebCartographer && (
-                <Button disabled>
-                  <Loader2 className="size-4 mr-1 animate-spin" />
-                  {loading}
-                </Button>
-              )}
-              {!loading && hasMap && !usingWebCartographer && (
-                <>
-                  {/* Group 1 — Map data actions */}
-                  <div className="inline-flex flex-wrap items-center gap-1">
-                    <Button
-                      type="button"
-                      variant="outline"
-                      size="sm"
-                      onClick={handleDownload}
-                      disabled={downloading}
-                    >
-                      {downloading ? (
-                        <Loader2 className="size-4 mr-1 animate-spin" />
-                      ) : (
-                        <Download className="size-4 mr-1" />
-                      )}
-                      {downloading ? t("topsMap.buildingPng") : t("topsMap.downloadPng")}
-                    </Button>
-                    <Button
-                      type="button"
-                      variant="outline"
-                      size="sm"
-                      onClick={handleReload}
-                      disabled={isReloading}
-                      title={
-                        isReloading ? t("topsMap.refreshingMapData") : t("topsMap.refreshMapData")
-                      }
-                      aria-busy={isReloading}
-                    >
-                      <RefreshCw
-                        className={`size-4 mr-1 transition-transform animate-spin ${
-                          isReloading ? "running" : "paused"
-                        }`}
+      {/* The active sub-tab already names the page, so the heading is screen-reader only. */}
+      {!isFullscreen && <h1 className="sr-only">{t("topsMap.viewerTitle")}</h1>}
+      <CardContent className={isFullscreen ? "absolute inset-0 p-0" : "@container/topsmap"}>
+        {/* Windowed layout. Narrow: toolbar → map → sections, single column.
+            Wide (@4xl): toolbar + sections in a left sidebar that scrolls on
+            its own, map spanning the full height on the right. The map slot
+            keeps the same tree position in fullscreen (wrapper becomes
+            `contents`) so toggling fullscreen never remounts the viewer. */}
+        <div
+          className={
+            isFullscreen
+              ? "contents"
+              : "grid grid-cols-1 gap-4 [--tops-map-h:max(22rem,62dvh)] @4xl/topsmap:grid-cols-[minmax(18rem,22rem)_minmax(0,1fr)] @4xl/topsmap:grid-rows-[auto_minmax(0,1fr)] @4xl/topsmap:[--tops-map-h:max(24rem,calc(100dvh-19rem))]"
+          }
+        >
+          {!isFullscreen && (
+            <div className="flex min-w-0 flex-col gap-3 @4xl/topsmap:col-start-1 @4xl/topsmap:row-start-1">
+              <MaintenanceChip component="tops_map_viewer" className="self-start" />
+              <MapSourceStatus
+                status={wcConnectionStatus}
+                statusCode={wcUpstreamStatus}
+                backupTakenAt={wcBackupTakenAt ?? null}
+              />
+              <div className="flex flex-wrap items-center gap-x-3 gap-y-2 rounded-lg border bg-muted/30 p-2">
+                {loading && !usingWebCartographer && (
+                  <Button disabled>
+                    <Loader2 className="size-4 mr-1 animate-spin" />
+                    {loading}
+                  </Button>
+                )}
+                {!loading && hasMap && !usingWebCartographer && (
+                  <>
+                    {/* Group 1 — Map data actions */}
+                    <div className="inline-flex flex-wrap items-center gap-1">
+                      <Button
+                        type="button"
+                        variant="outline"
+                        size="sm"
+                        onClick={handleDownload}
+                        disabled={downloading}
+                      >
+                        {downloading ? (
+                          <Loader2 className="size-4 mr-1 animate-spin" />
+                        ) : (
+                          <Download className="size-4 mr-1" />
+                        )}
+                        {downloading ? t("topsMap.buildingPng") : t("topsMap.downloadPng")}
+                      </Button>
+                      <Button
+                        type="button"
+                        variant="outline"
+                        size="sm"
+                        onClick={handleReload}
+                        disabled={isReloading}
+                        title={
+                          isReloading ? t("topsMap.refreshingMapData") : t("topsMap.refreshMapData")
+                        }
+                        aria-busy={isReloading}
+                      >
+                        <RefreshCw
+                          className={`size-4 mr-1 transition-transform animate-spin ${
+                            isReloading ? "running" : "paused"
+                          }`}
+                        />
+                        {t("topsMap.reload")}
+                      </Button>
+                    </div>
+
+                    <div aria-hidden="true" className="hidden sm:block h-6 w-px bg-border" />
+
+                    {/* Group 2 — Navigation */}
+                    <div className="inline-flex flex-wrap items-center gap-1">
+                      <HomePositionControls
+                        favorite={favoriteStartingPosition}
+                        canSaveCurrent={lastViewportRef.current != null}
+                        onJumpHome={handleJumpHome}
+                        onSaveCurrent={handleSetCurrentAsHome}
+                        onClear={clearFavoriteStartingPosition}
                       />
-                      {t("topsMap.reload")}
-                    </Button>
-                  </div>
-
-                  <div aria-hidden="true" className="hidden sm:block h-6 w-px bg-border" />
-
-                  {/* Group 2 — Navigation */}
+                      <Button
+                        type="button"
+                        variant="outline"
+                        size="sm"
+                        onClick={handleOpenGoToDialog}
+                        title={t("topsMap.jumpToCoordinateShortcut")}
+                      >
+                        <Search className="size-4 mr-1" />
+                        {t("topsMap.goToCoordinate")}
+                      </Button>
+                    </div>
+                  </>
+                )}
+                {/* WebCartographer mode: no download/reload (it's an external host),
+                    but navigation is still useful. */}
+                {usingWebCartographer && (
                   <div className="inline-flex flex-wrap items-center gap-1">
                     <HomePositionControls
                       favorite={favoriteStartingPosition}
@@ -2225,601 +2254,591 @@ export function TOPSMapViewPage() {
                       {t("topsMap.goToCoordinate")}
                     </Button>
                   </div>
-                </>
-              )}
-              {/* WebCartographer mode: no download/reload (it's an external host),
-                  but navigation is still useful. */}
-              {usingWebCartographer && (
-                <div className="inline-flex flex-wrap items-center gap-1">
-                  <HomePositionControls
-                    favorite={favoriteStartingPosition}
-                    canSaveCurrent={lastViewportRef.current != null}
-                    onJumpHome={handleJumpHome}
-                    onSaveCurrent={handleSetCurrentAsHome}
-                    onClear={clearFavoriteStartingPosition}
-                  />
-                  <Button
-                    type="button"
-                    variant="outline"
-                    size="sm"
-                    onClick={handleOpenGoToDialog}
-                    title={t("topsMap.jumpToCoordinateShortcut")}
-                  >
-                    <Search className="size-4 mr-1" />
-                    {t("topsMap.goToCoordinate")}
+                )}
+                {!loading && !hasMap && error && (
+                  <Button type="button" onClick={handleReload}>
+                    {t("topsMap.retry")}
                   </Button>
-                </div>
-              )}
-              {!loading && !hasMap && error && (
-                <Button type="button" onClick={handleReload}>
-                  {t("topsMap.retry")}
-                </Button>
-              )}
+                )}
 
-              {/* Resolution selector — visible whenever multiple completed levels exist. */}
-              {!usingWebCartographer && completedLevels.length > 1 && (
-                <>
-                  <div aria-hidden="true" className="hidden sm:block h-6 w-px bg-border" />
-                  <ResolutionSelector
-                    selectedLevel={selectedLevel}
-                    setSelectedLevel={setSelectedLevel}
-                    resolutionLevels={statsQuery.data?.resolutions}
-                  />
-                </>
-              )}
-
-              {isAdmin && !usingWebCartographer && (
-                <div className="ml-auto inline-flex items-center gap-1 rounded-md border border-dashed bg-background/60 px-1.5 py-1">
-                  <span className="px-1 text-[10px] font-medium uppercase tracking-wide text-muted-foreground">
-                    {t("topsMap.admin")}
-                  </span>
-                  <Button
-                    type="button"
-                    variant="outline"
-                    size="sm"
-                    onClick={() => setResourcesDrawerOpen(true)}
-                    title={t("topsMap.worldgenResourcesOverlay")}
-                  >
-                    <Sparkles className="size-4 mr-1" />
-                    {t("topsMap.resources")}
-                    {resourcesOverlay.depositsLoading && (
-                      <Loader2 className="size-3 ml-1 animate-spin" />
-                    )}
-                  </Button>
-                  <Dialog>
-                    <DialogTrigger
-                      render={
-                        <Button type="button" variant="outline" size="sm">
-                          <Settings className="size-4 mr-1" />
-                          {t("topsMap.mapCache")}
-                        </Button>
-                      }
+                {/* Resolution selector — visible whenever multiple completed levels exist. */}
+                {!usingWebCartographer && completedLevels.length > 1 && (
+                  <>
+                    <div aria-hidden="true" className="hidden sm:block h-6 w-px bg-border" />
+                    <ResolutionSelector
+                      selectedLevel={selectedLevel}
+                      setSelectedLevel={setSelectedLevel}
+                      resolutionLevels={statsQuery.data?.resolutions}
                     />
-                    <DialogContent className="sm:max-w-5xl lg:max-w-6xl">
-                      <DialogHeader>
-                        <DialogTitle>{t("topsMap.topsMapResolutionCache")}</DialogTitle>
-                      </DialogHeader>
-                      <AdminResolutionPanel
-                        onLevelComplete={() => {
-                          queryClient.invalidateQueries({ queryKey: ["tops-map-stats"] });
-                          queryClient.invalidateQueries({ queryKey: ["tops-map-level"] });
-                        }}
+                  </>
+                )}
+
+                {isAdmin && !usingWebCartographer && (
+                  <div className="ml-auto inline-flex items-center gap-1 rounded-md border border-dashed bg-background/60 px-1.5 py-1">
+                    <span className="px-1 text-[10px] font-medium uppercase tracking-wide text-muted-foreground">
+                      {t("topsMap.admin")}
+                    </span>
+                    <Button
+                      type="button"
+                      variant="outline"
+                      size="sm"
+                      onClick={() => setResourcesDrawerOpen(true)}
+                      title={t("topsMap.worldgenResourcesOverlay")}
+                    >
+                      <Sparkles className="size-4 mr-1" />
+                      {t("topsMap.resources")}
+                      {resourcesOverlay.depositsLoading && (
+                        <Loader2 className="size-3 ml-1 animate-spin" />
+                      )}
+                    </Button>
+                    <Dialog>
+                      <DialogTrigger
+                        render={
+                          <Button type="button" variant="outline" size="sm">
+                            <Settings className="size-4 mr-1" />
+                            {t("topsMap.mapCache")}
+                          </Button>
+                        }
                       />
-                    </DialogContent>
-                  </Dialog>
+                      <DialogContent className="sm:max-w-5xl lg:max-w-6xl">
+                        <DialogHeader>
+                          <DialogTitle>{t("topsMap.topsMapResolutionCache")}</DialogTitle>
+                        </DialogHeader>
+                        <AdminResolutionPanel
+                          onLevelComplete={() => {
+                            queryClient.invalidateQueries({ queryKey: ["tops-map-stats"] });
+                            queryClient.invalidateQueries({ queryKey: ["tops-map-level"] });
+                          }}
+                        />
+                      </DialogContent>
+                    </Dialog>
+                  </div>
+                )}
+              </div>
+              {hasMap && (
+                <div className="flex flex-col gap-1">
+                  <Label htmlFor="landmark-search" className="text-sm">
+                    {t("topsMap.searchLandmark")}
+                  </Label>
+                  <Combobox
+                    id="landmark-search"
+                    placeholder={t("topsMap.typeToSearch")}
+                    value={landmarkSearch}
+                    suggestions={searchSuggestions}
+                    badges={searchBadges}
+                    onChange={setLandmarkSearch}
+                    onSelect={handleLandmarkSelect}
+                  />
                 </div>
               )}
+              {error && <p className="text-red-500 text-sm">{error}</p>}
             </div>
-            <LayersSection
-              showTranslocators={showTranslocators}
-              setShowTranslocators={setShowTranslocators}
-              showElkConnections={showElkConnections}
-              setShowElkConnections={setShowElkConnections}
-              elkConnectionCount={elkConnectionSegments?.length ?? 0}
-              filteringActive={filteringActive}
-              visibleTranslocatorCount={visibleTranslocatorSegments?.length ?? 0}
-              translocatorCount={translocatorCount}
-              activeGroupingCount={activeGroupingIds.size}
-              onOpenGroupings={openGroupings}
-              routes={routes}
-              routePlannerOpen={routePlannerOpen}
-              routeSelectedIndex={routeSelectedIndex}
-              routeFrom={routeFrom}
-              routeTo={routeTo}
-              onToggleRoutePlanner={toggleRoutePlanner}
-              isAdmin={Boolean(isAdmin)}
-              showMovementHeatmap={showMovementHeatmap}
-              onToggleMovementHeatmap={toggleMovementHeatmap}
-              showRecentlyAddedTLs={showRecentlyAddedTLs}
-              toggleShowRecentlyAddedTLs={toggleShowRecentlyAddedTLs}
-              recentTLCount={recentTLIdSet.size}
-              editingGrouping={editingGrouping}
-              setEditingGroupingId={setEditingGroupingId}
-              showLandmarks={showLandmarks}
-              setShowLandmarks={setShowLandmarks}
-              landmarkCount={landmarkCount}
-              showMisc={showMisc}
-              setShowMisc={setShowMisc}
-              miscCount={miscCount}
-              showTerminus={showTerminus}
-              setShowTerminus={setShowTerminus}
-              terminusCount={terminusCount}
-              tradersLoaded={Boolean(tradersQuery.data)}
-              showTraders={showTraders}
-              setShowTraders={setShowTraders}
-              traderCount={traderCount}
-              traderColors={traderColors}
-              traderTypeFilterSet={traderTypeFilterSet}
-              toggleTraderType={toggleTraderType}
-            />
-            {showAdvancedMapOptions && (
-              <AdvancedLayersSection
-                showAdvancedMapOptions={showAdvancedMapOptions}
-                showOceans={showOceans}
-                setShowOceans={setShowOceans}
-                showRecordedBrokenTLs={showRecordedBrokenTLs}
-                setShowRecordedBrokenTLs={setShowRecordedBrokenTLs}
-                recordedBrokenTLsCount={recordedFeatures?.brokenTLs.length ?? 0}
-                hasAccount={Boolean(accountMeQuery.data?.user)}
-                showTraderClaims={showTraderClaims}
-                setShowTraderClaims={setShowTraderClaims}
-                traderClaimsCount={traderClaimsQuery.data?.length ?? 0}
+          )}
+          <div
+            className={
+              isFullscreen
+                ? "absolute inset-0"
+                : "relative min-w-0 @4xl/topsmap:col-start-2 @4xl/topsmap:row-span-2 @4xl/topsmap:row-start-1"
+            }
+          >
+            {previewActive && <ExitPreviewButton />}
+            {previewPickEpicenter && (
+              <div className="pointer-events-none absolute inset-x-0 top-14 z-50 flex justify-center">
+                <div className="pointer-events-none rounded-md bg-emerald-600/90 px-3 py-1.5 text-xs font-medium text-white shadow-lg">
+                  {t("topsMap.markGroupingElk.pickEpicenterHint")}
+                </div>
+              </div>
+            )}
+            {usingWebCartographer ? (
+              <WebCartographerMapViewer
+                baseUrl={effectiveWcUrl}
+                tileFormat={effectiveTileFormat}
+                alt="TOPS global server map"
+                viewportOverlay={controlsCollapsed ? undefined : <CenterCrosshair />}
+                height={isFullscreen ? "calc(100vh - 3rem)" : "var(--tops-map-h, 70vh)"}
+                showTLLegend={showTranslocators}
+                tlLegendShowBoatFriendlyColor
+                showFullscreenControl
+                starfield={starfieldEnabled}
+                overlaySegments={finalOverlaySegments}
+                overlayPoints={finalOverlayPoints}
+                onOverlaySegmentClick={showTranslocators ? handleTranslocatorClick : undefined}
+                onOverlaySegmentRightClick={
+                  showTranslocators && !editingGrouping ? handleTranslocatorRightClick : undefined
+                }
+                highlightedSegment={
+                  showTranslocators && !editingGrouping && translocatorPinned
+                    ? selectedTranslocator
+                    : undefined
+                }
+                highlightedSegments={finalHighlightedSegments}
+                segmentColors={finalSegmentColors}
+                claimMarkers={traderClaimsVisible ? traderClaimsQuery.data : undefined}
+                claimTypes={traderClaimTypesQuery.data?.data}
+                emptyClaims={traderClaimEmptyQuery.data?.data}
+                claimMarkingEnabled={traderClaimsVisible}
+                claimMarkingHasAccount={Boolean(accountMeQuery.data?.user)}
+                claimDensity={playerClaimDensity}
+                movementOverlay={movementOverlay}
+                playerClaimMarkers={playerClaimMarkers}
+                playerClaimLabelMode={playerClaimLabelMode}
+                radiusFilter={previewActive ? null : radiusFilter}
+                focusPoint={landmarkFocusPoint}
+                focusSpanBlocks={landmarkFocusSpanBlocks}
+                initialView={initialUrlParams.initialView ?? favoriteInitialViewRef.current}
+                onViewportChange={handleViewportChange}
+                // For WC we use `overlayRender` so the overlay layers can size
+                // themselves to the synthetic WC image without the parent peeking
+                // into the wrapper's internal tileSet. Oceans render *below* the
+                // tile canvas (only visible in unexplored cells); rock-strata
+                // renders *above* via `overlayRenderAbove` so it covers terrain.
+                overlayRender={({ imgNatural, stats: wcStats }) =>
+                  wcStats && imgNatural.w > 0 && imgNatural.h > 0 && oceansVisible ? (
+                    <OceansOverlayLayer
+                      stats={wcStats}
+                      imageWidth={imgNatural.w}
+                      imageHeight={imgNatural.h}
+                      viewportBounds={oceansViewportBounds}
+                    />
+                  ) : null
+                }
+                overlayRenderAbove={({ zoom, imgNatural, stats: wcStats }) =>
+                  wcStats && imgNatural.w > 0 && imgNatural.h > 0 ? (
+                    <>
+                      {siteLayerVisible ? (
+                        <SiteSearchOverlayLayer
+                          stats={wcStats}
+                          imageWidth={imgNatural.w}
+                          imageHeight={imgNatural.h}
+                          zoom={zoom}
+                          masks={siteMasks}
+                          opacity={siteOpacity}
+                          candidates={siteSearch.result?.data.candidates ?? []}
+                          anchors={siteAnchors}
+                          selectedRank={siteSearch.selectedRank}
+                        />
+                      ) : null}
+                      {rockStrataVisible ? (
+                        <RockStrataOverlayLayer
+                          bounds={rockStrataOverlay.overlayBounds}
+                          overlayUrl={rockStrataOverlay.overlayUrl}
+                          stats={wcStats}
+                          imageWidth={imgNatural.w}
+                          imageHeight={imgNatural.h}
+                          opacity={rockStrataOpacity}
+                        />
+                      ) : null}
+                      {climateVisible ? (
+                        <ClimateOverlayLayer
+                          bounds={climateOverlay.overlayBounds}
+                          overlayUrl={climateOverlay.overlayUrl}
+                          stats={wcStats}
+                          imageWidth={imgNatural.w}
+                          imageHeight={imgNatural.h}
+                          opacity={climateOpacity}
+                        />
+                      ) : null}
+                      {stabilityVisible ? (
+                        <TemporalStabilityOverlayLayer
+                          bounds={stabilityOverlay.overlayBounds}
+                          overlayUrl={stabilityOverlay.overlayUrl}
+                          stats={wcStats}
+                          imageWidth={imgNatural.w}
+                          imageHeight={imgNatural.h}
+                          opacity={stabilityOpacity}
+                        />
+                      ) : null}
+                      {elevationVisible ? (
+                        <ClimateOverlayLayer
+                          bounds={elevationOverlay.overlayBounds}
+                          overlayUrl={elevationOverlay.overlayUrl}
+                          stats={wcStats}
+                          imageWidth={imgNatural.w}
+                          imageHeight={imgNatural.h}
+                          opacity={elevationOpacity}
+                          imageRendering={elevationMode === "relief" ? "auto" : "pixelated"}
+                        />
+                      ) : null}
+                      {auctionActive && auctionSummary ? (
+                        <>
+                          {showAuctionBuy ? (
+                            <AuctionHeatmapOverlayLayer
+                              stats={wcStats}
+                              imageWidth={imgNatural.w}
+                              imageHeight={imgNatural.h}
+                              bins={auctionSummary.buyHeatmap}
+                              binSize={auctionSummary.heatmapBin}
+                              variant="buy"
+                              opacity={auctionOpacity}
+                            />
+                          ) : null}
+                          {showAuctionSell ? (
+                            <AuctionHeatmapOverlayLayer
+                              stats={wcStats}
+                              imageWidth={imgNatural.w}
+                              imageHeight={imgNatural.h}
+                              bins={auctionSummary.sellHeatmap}
+                              binSize={auctionSummary.heatmapBin}
+                              variant="sell"
+                              opacity={auctionOpacity}
+                            />
+                          ) : null}
+                        </>
+                      ) : null}
+                      {isAdmin && areaTool.active ? (
+                        <AdminTraderAreaOverlay
+                          stats={wcStats}
+                          imageWidth={imgNatural.w}
+                          imageHeight={imgNatural.h}
+                          box={areaTool.box}
+                        />
+                      ) : null}
+                      {previewActive && previewEpicenter ? (
+                        <PreviewEpicenterOverlay
+                          stats={wcStats}
+                          imageWidth={imgNatural.w}
+                          imageHeight={imgNatural.h}
+                          center={previewEpicenter}
+                          radiusBlocks={previewEpicenterRadius}
+                        />
+                      ) : null}
+                    </>
+                  ) : null
+                }
+                cursorMode={
+                  previewPickEpicenter
+                    ? "pick"
+                    : sitePickAnchor || areaPickActive
+                      ? "pick"
+                      : routePickMode || sailboatPickMode
+                        ? "pick"
+                        : planningBoardAvailable && drawingProps.enabled
+                          ? "draw"
+                          : "default"
+                }
+                onWorldClick={handleMapWorldClick}
+                routeOverlay={finalRouteOverlay}
+                connectionSegments={finalConnectionSegments}
+                waterRoutePoints={waterRoutePoints}
+                waterRouteFrom={waterRouteFrom}
+                waterRouteTo={waterRouteTo}
+                debugTileOutlines={sailboatDebugTiles}
+                debugScannedTiles={sailboatDebugTiles ? sailboatScannedTileSet : undefined}
+                debugScannedTilesZoom={sailboatScannedTilesZoom}
+                onHoverCoords={setClimateHoverCoords}
+                drawing={planningBoardAvailable ? drawingProps : undefined}
+              />
+            ) : (
+              <MapViewer
+                tileSet={tileSet}
+                stats={stats}
+                alt="TOPS global server map"
+                viewportOverlay={controlsCollapsed ? undefined : <CenterCrosshair />}
+                height={isFullscreen ? "calc(100vh - 3rem)" : "var(--tops-map-h, 70vh)"}
+                showTLLegend={showTranslocators}
+                showFullscreenControl
+                starfield={starfieldEnabled}
+                overlaySegments={finalOverlaySegments}
+                overlayPoints={finalOverlayPoints}
+                onOverlaySegmentClick={showTranslocators ? handleTranslocatorClick : undefined}
+                onOverlaySegmentRightClick={
+                  showTranslocators && !editingGrouping ? handleTranslocatorRightClick : undefined
+                }
+                highlightedSegment={
+                  showTranslocators && !editingGrouping && translocatorPinned
+                    ? selectedTranslocator
+                    : undefined
+                }
+                highlightedSegments={finalHighlightedSegments}
+                segmentColors={finalSegmentColors}
+                focusPoint={landmarkFocusPoint}
+                focusSpanBlocks={landmarkFocusSpanBlocks}
+                enhanceTilesFn={
+                  hasMap && completedLevels.length > 1 ? selectLevelForZoom : undefined
+                }
+                initialView={initialUrlParams.initialView ?? favoriteInitialViewRef.current}
+                onViewportChange={handleViewportChange}
+                onTileSetEnhanced={(next) => {
+                  // Persist the upgrade so future page loads start at the higher
+                  // level. Runs after MapViewer's internal swap, so the resulting
+                  // tileSet prop change is recognised as already-adopted (Case 1
+                  // in the tileSet?.id effect) and doesn't re-scale pan/zoom.
+                  const lvl = typeof next.id === "number" ? next.id : Number(next.id);
+                  if (Number.isFinite(lvl)) setSelectedLevel(lvl);
+                }}
+                overlay={
+                  tileSet ? (
+                    <>
+                      {oceansVisible ? (
+                        <OceansOverlayLayer
+                          stats={stats}
+                          imageWidth={tileSet.imageWidth}
+                          imageHeight={tileSet.imageHeight}
+                          viewportBounds={oceansViewportBounds}
+                        />
+                      ) : null}
+                      {rockStrataVisible ? (
+                        <RockStrataOverlayLayer
+                          bounds={rockStrataOverlay.overlayBounds}
+                          overlayUrl={rockStrataOverlay.overlayUrl}
+                          stats={stats}
+                          imageWidth={tileSet.imageWidth}
+                          imageHeight={tileSet.imageHeight}
+                          opacity={rockStrataOpacity}
+                        />
+                      ) : null}
+                      {isAdmin ? (
+                        <ResourcesOverlayLayer
+                          state={resourcesOverlay}
+                          stats={stats}
+                          imageWidth={tileSet.imageWidth}
+                          imageHeight={tileSet.imageHeight}
+                          onDepositClick={setSelectedDeposit}
+                          selectedDeposit={selectedDeposit}
+                        />
+                      ) : null}
+                      {auctionActive && auctionSummary ? (
+                        <>
+                          {showAuctionBuy ? (
+                            <AuctionHeatmapOverlayLayer
+                              stats={stats}
+                              imageWidth={tileSet.imageWidth}
+                              imageHeight={tileSet.imageHeight}
+                              bins={auctionSummary.buyHeatmap}
+                              binSize={auctionSummary.heatmapBin}
+                              variant="buy"
+                              opacity={auctionOpacity}
+                            />
+                          ) : null}
+                          {showAuctionSell ? (
+                            <AuctionHeatmapOverlayLayer
+                              stats={stats}
+                              imageWidth={tileSet.imageWidth}
+                              imageHeight={tileSet.imageHeight}
+                              bins={auctionSummary.sellHeatmap}
+                              binSize={auctionSummary.heatmapBin}
+                              variant="sell"
+                              opacity={auctionOpacity}
+                            />
+                          ) : null}
+                        </>
+                      ) : null}
+                      {isAdmin && areaTool.active ? (
+                        <AdminTraderAreaOverlay
+                          stats={stats}
+                          imageWidth={tileSet.imageWidth}
+                          imageHeight={tileSet.imageHeight}
+                          box={areaTool.box}
+                        />
+                      ) : null}
+                      {previewActive && previewEpicenter ? (
+                        <PreviewEpicenterOverlay
+                          stats={stats}
+                          imageWidth={tileSet.imageWidth}
+                          imageHeight={tileSet.imageHeight}
+                          center={previewEpicenter}
+                          radiusBlocks={previewEpicenterRadius}
+                        />
+                      ) : null}
+                    </>
+                  ) : null
+                }
+                cursorMode={
+                  previewPickEpicenter || areaPickActive || routePickMode || sailboatPickMode
+                    ? "pick"
+                    : "default"
+                }
+                onWorldClick={handleMapWorldClick}
+                routeOverlay={finalRouteOverlay}
+                connectionSegments={finalConnectionSegments}
+              />
+            )}
+            {showTranslocators && selectedTranslocator && (
+              <SelectedTranslocatorHeader
+                selectedTranslocator={selectedTranslocator}
+                translocatorPinned={translocatorPinned}
+                handleUnpinTranslocator={handleUnpinTranslocator}
+                onClose={() => {
+                  handleUnpinTranslocator();
+                  setSelectedTranslocator(null);
+                }}
+              />
+            )}
+            {isFullscreen && climateVisible && (
+              <ClimateHoverReadout
+                hoverCoords={climateHoverCoords}
+                sample={climateHoverSample}
+                visible={climateVisible}
+                altitudeY={climateAltitudeY}
+                floating
+              />
+            )}
+            {isFullscreen && elevationVisible && usingWebCartographer && (
+              <ElevationHoverReadout
+                hoverCoords={climateHoverCoords}
+                sample={elevationHoverSample}
+                floating
+              />
+            )}
+            {isFullscreen && isAdmin && !areaTool.active && (
+              <button
+                type="button"
+                onClick={areaTool.open}
+                className="pointer-events-auto absolute left-3 top-28 z-30 rounded-md border border-destructive/40 bg-background/95 px-3 py-1.5 text-xs font-medium text-destructive shadow-md backdrop-blur hover:bg-destructive/10 sm:left-6"
+              >
+                Remove traders in area
+              </button>
+            )}
+            {isFullscreen && isAdmin && areaTool.active && <AdminTraderAreaPanel tool={areaTool} />}
+            {isFullscreen && (
+              <FullscreenControlsOverlay
+                translocatorCount={translocatorCount}
+                visibleTranslocatorCount={visibleTranslocatorSegments?.length ?? translocatorCount}
+                elkConnectionCount={elkConnectionSegments?.length ?? 0}
+                filteringActive={filteringActive}
+                landmarkCount={landmarkCount}
+                serverLandmarkCount={serverLandmarkCount}
+                miscCount={miscCount}
+                terminusCount={terminusCount}
+                traderCount={traderCount}
+                recentTLCount={recentTLIdSet.size}
+                activeGroupingCount={activeGroupingIds.size}
+                onOpenGroupings={openGroupings}
+                landmarkSearch={landmarkSearch}
+                landmarkSuggestions={searchSuggestions}
+                landmarkSuggestionBadges={searchBadges}
+                onLandmarkSearchChange={setLandmarkSearch}
+                onLandmarkSelect={handleLandmarkSelect}
+                favoriteStartingPosition={favoriteStartingPosition}
+                canSaveCurrentAsHome={lastViewportRef.current != null}
+                onJumpHome={handleJumpHome}
+                onSaveCurrentAsHome={handleSetCurrentAsHome}
+                onClearHome={clearFavoriteStartingPosition}
+                onOpenGoToDialog={handleOpenGoToDialog}
                 auctionLayer={auctionLayer}
-                setAuctionLayer={setAuctionLayer}
+                onAuctionLayerChange={setAuctionLayer}
                 auctionOpacity={auctionOpacity}
-                setAuctionOpacity={setAuctionOpacity}
-                showRockStrata={showRockStrata}
-                setShowRockStrata={setShowRockStrata}
-                rockStrataKind={rockStrataKind}
-                setRockStrataKind={setRockStrataKind}
-                rockStrataKeepCodes={rockStrataKeepCodes}
-                setRockStrataKeepCodes={setRockStrataKeepCodes}
-                rockStrataHalfBlocks={rockStrataHalfBlocks}
-                setRockStrataHalfBlocks={setRockStrataHalfBlocks}
-                rockStrataOpacity={rockStrataOpacity}
-                setRockStrataOpacity={setRockStrataOpacity}
+                onAuctionOpacityChange={setAuctionOpacity}
                 rockStrataLegend={rockStrataOverlay.legend}
-                rockStrataWarnBlocky={rockStrataOverlay.warnBlocky}
-                rockStrataSourceBlocksPerPixel={rockStrataOverlay.sourceBlocksPerPixel}
-                rockStrataStatus={rockStrataOverlay.status}
-                rockStrataError={rockStrataOverlay.error}
-                usingWebCartographer={usingWebCartographer}
                 climateLayerMeta={climateOverlay.layerMeta}
                 climateStatus={climateOverlay.status}
                 climateError={climateOverlay.error}
-                climateVisible={climateVisible}
-                climateHoverCoords={climateVisible ? climateHoverCoords : null}
-                climateHoverSample={climateHoverSample}
-                climateAltitudeY={climateAltitudeY}
                 stabilitySliceMeta={stabilityOverlay.sliceMeta}
                 stabilityStatus={stabilityOverlay.status}
                 stabilityError={stabilityOverlay.error}
                 elevationStatus={elevationOverlay.status}
                 elevationError={elevationOverlay.error}
-                elevationVisible={elevationVisible}
-                elevationHoverCoords={elevationVisible ? climateHoverCoords : null}
-                elevationHoverSample={elevationHoverSample}
-                siteSearchOpen={siteSearchOpen}
-                onToggleSiteSearch={toggleSiteSearch}
               />
             )}
-            <LandmarkManagementCard onLandmarksChanged={reloadLandmarks} />
-            {hasMap && (
-              <div className="flex flex-col gap-1">
-                <Label htmlFor="landmark-search" className="text-sm">
-                  {t("topsMap.searchLandmark")}
-                </Label>
-                <Combobox
-                  id="landmark-search"
-                  placeholder={t("topsMap.typeToSearch")}
-                  value={landmarkSearch}
-                  suggestions={searchSuggestions}
-                  badges={searchBadges}
-                  onChange={setLandmarkSearch}
-                  onSelect={handleLandmarkSelect}
+            <MapDrawingUi worldKey={effectiveWcUrl} />
+          </div>
+          {!isFullscreen && (
+            <div className="flex min-w-0 flex-col gap-4 *:shrink-0 @4xl/topsmap:col-start-1 @4xl/topsmap:row-start-2 @4xl/topsmap:overflow-y-auto @4xl/topsmap:overscroll-contain @4xl/topsmap:pr-1 @4xl/topsmap:[contain:size] px-1">
+              <LayersSection
+                showTranslocators={showTranslocators}
+                setShowTranslocators={setShowTranslocators}
+                showElkConnections={showElkConnections}
+                setShowElkConnections={setShowElkConnections}
+                elkConnectionCount={elkConnectionSegments?.length ?? 0}
+                filteringActive={filteringActive}
+                visibleTranslocatorCount={visibleTranslocatorSegments?.length ?? 0}
+                translocatorCount={translocatorCount}
+                activeGroupingCount={activeGroupingIds.size}
+                onOpenGroupings={openGroupings}
+                routes={routes}
+                routePlannerOpen={routePlannerOpen}
+                routeSelectedIndex={routeSelectedIndex}
+                routeFrom={routeFrom}
+                routeTo={routeTo}
+                onToggleRoutePlanner={toggleRoutePlanner}
+                isAdmin={Boolean(isAdmin)}
+                showMovementHeatmap={showMovementHeatmap}
+                onToggleMovementHeatmap={toggleMovementHeatmap}
+                showRecentlyAddedTLs={showRecentlyAddedTLs}
+                toggleShowRecentlyAddedTLs={toggleShowRecentlyAddedTLs}
+                recentTLCount={recentTLIdSet.size}
+                editingGrouping={editingGrouping}
+                setEditingGroupingId={setEditingGroupingId}
+                showLandmarks={showLandmarks}
+                setShowLandmarks={setShowLandmarks}
+                landmarkCount={landmarkCount}
+                showMisc={showMisc}
+                setShowMisc={setShowMisc}
+                miscCount={miscCount}
+                showTerminus={showTerminus}
+                setShowTerminus={setShowTerminus}
+                terminusCount={terminusCount}
+                tradersLoaded={Boolean(tradersQuery.data)}
+                showTraders={showTraders}
+                setShowTraders={setShowTraders}
+                traderCount={traderCount}
+                traderColors={traderColors}
+                traderTypeFilterSet={traderTypeFilterSet}
+                toggleTraderType={toggleTraderType}
+              />
+              {showAdvancedMapOptions && (
+                <AdvancedLayersSection
+                  showAdvancedMapOptions={showAdvancedMapOptions}
+                  showOceans={showOceans}
+                  setShowOceans={setShowOceans}
+                  showRecordedBrokenTLs={showRecordedBrokenTLs}
+                  setShowRecordedBrokenTLs={setShowRecordedBrokenTLs}
+                  recordedBrokenTLsCount={recordedFeatures?.brokenTLs.length ?? 0}
+                  hasAccount={Boolean(accountMeQuery.data?.user)}
+                  showTraderClaims={showTraderClaims}
+                  setShowTraderClaims={setShowTraderClaims}
+                  traderClaimsCount={traderClaimsQuery.data?.length ?? 0}
+                  auctionLayer={auctionLayer}
+                  setAuctionLayer={setAuctionLayer}
+                  auctionOpacity={auctionOpacity}
+                  setAuctionOpacity={setAuctionOpacity}
+                  showRockStrata={showRockStrata}
+                  setShowRockStrata={setShowRockStrata}
+                  rockStrataKind={rockStrataKind}
+                  setRockStrataKind={setRockStrataKind}
+                  rockStrataKeepCodes={rockStrataKeepCodes}
+                  setRockStrataKeepCodes={setRockStrataKeepCodes}
+                  rockStrataHalfBlocks={rockStrataHalfBlocks}
+                  setRockStrataHalfBlocks={setRockStrataHalfBlocks}
+                  rockStrataOpacity={rockStrataOpacity}
+                  setRockStrataOpacity={setRockStrataOpacity}
+                  rockStrataLegend={rockStrataOverlay.legend}
+                  rockStrataWarnBlocky={rockStrataOverlay.warnBlocky}
+                  rockStrataSourceBlocksPerPixel={rockStrataOverlay.sourceBlocksPerPixel}
+                  rockStrataStatus={rockStrataOverlay.status}
+                  rockStrataError={rockStrataOverlay.error}
+                  usingWebCartographer={usingWebCartographer}
+                  climateLayerMeta={climateOverlay.layerMeta}
+                  climateStatus={climateOverlay.status}
+                  climateError={climateOverlay.error}
+                  climateVisible={climateVisible}
+                  climateHoverCoords={climateVisible ? climateHoverCoords : null}
+                  climateHoverSample={climateHoverSample}
+                  climateAltitudeY={climateAltitudeY}
+                  stabilitySliceMeta={stabilityOverlay.sliceMeta}
+                  stabilityStatus={stabilityOverlay.status}
+                  stabilityError={stabilityOverlay.error}
+                  elevationStatus={elevationOverlay.status}
+                  elevationError={elevationOverlay.error}
+                  elevationVisible={elevationVisible}
+                  elevationHoverCoords={elevationVisible ? climateHoverCoords : null}
+                  elevationHoverSample={elevationHoverSample}
+                  siteSearchOpen={siteSearchOpen}
+                  onToggleSiteSearch={toggleSiteSearch}
                 />
-              </div>
-            )}
-            {error && <p className="text-red-500 text-sm">{error}</p>}
-            {!usingWebCartographer && stats && statsQuery.data && (
-              <MapStatsHeader stats={statsQuery.data} generatedAt={selectedLevelGeneratedAt} />
-            )}
-            {isAdmin && selectedDeposit && (
-              <AdminSelectedDepositBar
-                selectedDeposit={selectedDeposit}
-                onDismiss={() => setSelectedDeposit(null)}
-              />
-            )}
-          </>
-        )}
-        <div className={isFullscreen ? "absolute inset-0" : "relative"}>
-          {previewActive && <ExitPreviewButton />}
-          {previewPickEpicenter && (
-            <div className="pointer-events-none absolute inset-x-0 top-14 z-50 flex justify-center">
-              <div className="pointer-events-none rounded-md bg-emerald-600/90 px-3 py-1.5 text-xs font-medium text-white shadow-lg">
-                {t("topsMap.markGroupingElk.pickEpicenterHint")}
-              </div>
+              )}
+              {!usingWebCartographer && stats && statsQuery.data && (
+                <MapStatsHeader stats={statsQuery.data} generatedAt={selectedLevelGeneratedAt} />
+              )}
+              {isAdmin && selectedDeposit && (
+                <AdminSelectedDepositBar
+                  selectedDeposit={selectedDeposit}
+                  onDismiss={() => setSelectedDeposit(null)}
+                />
+              )}
+              <LandmarkManagementCard onLandmarksChanged={reloadLandmarks} />
             </div>
           )}
-          {usingWebCartographer ? (
-            <WebCartographerMapViewer
-              baseUrl={effectiveWcUrl}
-              tileFormat={effectiveTileFormat}
-              alt="TOPS global server map"
-              height={isFullscreen ? "calc(100vh - 3rem)" : undefined}
-              showTLLegend={showTranslocators}
-              tlLegendShowBoatFriendlyColor
-              showFullscreenControl
-              starfield={starfieldEnabled}
-              overlaySegments={finalOverlaySegments}
-              overlayPoints={finalOverlayPoints}
-              onOverlaySegmentClick={showTranslocators ? handleTranslocatorClick : undefined}
-              onOverlaySegmentRightClick={
-                showTranslocators && !editingGrouping ? handleTranslocatorRightClick : undefined
-              }
-              highlightedSegment={
-                showTranslocators && !editingGrouping && translocatorPinned
-                  ? selectedTranslocator
-                  : undefined
-              }
-              highlightedSegments={finalHighlightedSegments}
-              segmentColors={finalSegmentColors}
-              claimMarkers={traderClaimsVisible ? traderClaimsQuery.data : undefined}
-              claimTypes={traderClaimTypesQuery.data?.data}
-              emptyClaims={traderClaimEmptyQuery.data?.data}
-              claimMarkingEnabled={traderClaimsVisible}
-              claimMarkingHasAccount={Boolean(accountMeQuery.data?.user)}
-              claimDensity={playerClaimDensity}
-              movementOverlay={movementOverlay}
-              playerClaimMarkers={playerClaimMarkers}
-              playerClaimLabelMode={playerClaimLabelMode}
-              radiusFilter={previewActive ? null : radiusFilter}
-              focusPoint={landmarkFocusPoint}
-              focusSpanBlocks={landmarkFocusSpanBlocks}
-              initialView={initialUrlParams.initialView ?? favoriteInitialViewRef.current}
-              onViewportChange={handleViewportChange}
-              // For WC we use `overlayRender` so the overlay layers can size
-              // themselves to the synthetic WC image without the parent peeking
-              // into the wrapper's internal tileSet. Oceans render *below* the
-              // tile canvas (only visible in unexplored cells); rock-strata
-              // renders *above* via `overlayRenderAbove` so it covers terrain.
-              overlayRender={({ imgNatural, stats: wcStats }) =>
-                wcStats && imgNatural.w > 0 && imgNatural.h > 0 && oceansVisible ? (
-                  <OceansOverlayLayer
-                    stats={wcStats}
-                    imageWidth={imgNatural.w}
-                    imageHeight={imgNatural.h}
-                    viewportBounds={oceansViewportBounds}
-                  />
-                ) : null
-              }
-              overlayRenderAbove={({ zoom, imgNatural, stats: wcStats }) =>
-                wcStats && imgNatural.w > 0 && imgNatural.h > 0 ? (
-                  <>
-                    {siteLayerVisible ? (
-                      <SiteSearchOverlayLayer
-                        stats={wcStats}
-                        imageWidth={imgNatural.w}
-                        imageHeight={imgNatural.h}
-                        zoom={zoom}
-                        masks={siteMasks}
-                        opacity={siteOpacity}
-                        candidates={siteSearch.result?.data.candidates ?? []}
-                        anchors={siteAnchors}
-                        selectedRank={siteSearch.selectedRank}
-                      />
-                    ) : null}
-                    {rockStrataVisible ? (
-                      <RockStrataOverlayLayer
-                        bounds={rockStrataOverlay.overlayBounds}
-                        overlayUrl={rockStrataOverlay.overlayUrl}
-                        stats={wcStats}
-                        imageWidth={imgNatural.w}
-                        imageHeight={imgNatural.h}
-                        opacity={rockStrataOpacity}
-                      />
-                    ) : null}
-                    {climateVisible ? (
-                      <ClimateOverlayLayer
-                        bounds={climateOverlay.overlayBounds}
-                        overlayUrl={climateOverlay.overlayUrl}
-                        stats={wcStats}
-                        imageWidth={imgNatural.w}
-                        imageHeight={imgNatural.h}
-                        opacity={climateOpacity}
-                      />
-                    ) : null}
-                    {stabilityVisible ? (
-                      <TemporalStabilityOverlayLayer
-                        bounds={stabilityOverlay.overlayBounds}
-                        overlayUrl={stabilityOverlay.overlayUrl}
-                        stats={wcStats}
-                        imageWidth={imgNatural.w}
-                        imageHeight={imgNatural.h}
-                        opacity={stabilityOpacity}
-                      />
-                    ) : null}
-                    {elevationVisible ? (
-                      <ClimateOverlayLayer
-                        bounds={elevationOverlay.overlayBounds}
-                        overlayUrl={elevationOverlay.overlayUrl}
-                        stats={wcStats}
-                        imageWidth={imgNatural.w}
-                        imageHeight={imgNatural.h}
-                        opacity={elevationOpacity}
-                        imageRendering={elevationMode === "relief" ? "auto" : "pixelated"}
-                      />
-                    ) : null}
-                    {auctionActive && auctionSummary ? (
-                      <>
-                        {showAuctionBuy ? (
-                          <AuctionHeatmapOverlayLayer
-                            stats={wcStats}
-                            imageWidth={imgNatural.w}
-                            imageHeight={imgNatural.h}
-                            bins={auctionSummary.buyHeatmap}
-                            binSize={auctionSummary.heatmapBin}
-                            variant="buy"
-                            opacity={auctionOpacity}
-                          />
-                        ) : null}
-                        {showAuctionSell ? (
-                          <AuctionHeatmapOverlayLayer
-                            stats={wcStats}
-                            imageWidth={imgNatural.w}
-                            imageHeight={imgNatural.h}
-                            bins={auctionSummary.sellHeatmap}
-                            binSize={auctionSummary.heatmapBin}
-                            variant="sell"
-                            opacity={auctionOpacity}
-                          />
-                        ) : null}
-                      </>
-                    ) : null}
-                    {isAdmin && areaTool.active ? (
-                      <AdminTraderAreaOverlay
-                        stats={wcStats}
-                        imageWidth={imgNatural.w}
-                        imageHeight={imgNatural.h}
-                        box={areaTool.box}
-                      />
-                    ) : null}
-                    {previewActive && previewEpicenter ? (
-                      <PreviewEpicenterOverlay
-                        stats={wcStats}
-                        imageWidth={imgNatural.w}
-                        imageHeight={imgNatural.h}
-                        center={previewEpicenter}
-                        radiusBlocks={previewEpicenterRadius}
-                      />
-                    ) : null}
-                  </>
-                ) : null
-              }
-              cursorMode={
-                previewPickEpicenter
-                  ? "pick"
-                  : sitePickAnchor || areaPickActive
-                    ? "pick"
-                    : routePickMode || sailboatPickMode
-                      ? "pick"
-                      : drawingProps.enabled
-                        ? "draw"
-                        : "default"
-              }
-              onWorldClick={handleMapWorldClick}
-              routeOverlay={finalRouteOverlay}
-              connectionSegments={finalConnectionSegments}
-              waterRoutePoints={waterRoutePoints}
-              waterRouteFrom={waterRouteFrom}
-              waterRouteTo={waterRouteTo}
-              debugTileOutlines={sailboatDebugTiles}
-              debugScannedTiles={sailboatDebugTiles ? sailboatScannedTileSet : undefined}
-              debugScannedTilesZoom={sailboatScannedTilesZoom}
-              onHoverCoords={setClimateHoverCoords}
-              drawing={drawingProps}
-            />
-          ) : (
-            <MapViewer
-              tileSet={tileSet}
-              stats={stats}
-              alt="TOPS global server map"
-              height={isFullscreen ? "calc(100vh - 3rem)" : undefined}
-              showTLLegend={showTranslocators}
-              showFullscreenControl
-              starfield={starfieldEnabled}
-              overlaySegments={finalOverlaySegments}
-              overlayPoints={finalOverlayPoints}
-              onOverlaySegmentClick={showTranslocators ? handleTranslocatorClick : undefined}
-              onOverlaySegmentRightClick={
-                showTranslocators && !editingGrouping ? handleTranslocatorRightClick : undefined
-              }
-              highlightedSegment={
-                showTranslocators && !editingGrouping && translocatorPinned
-                  ? selectedTranslocator
-                  : undefined
-              }
-              highlightedSegments={finalHighlightedSegments}
-              segmentColors={finalSegmentColors}
-              focusPoint={landmarkFocusPoint}
-              focusSpanBlocks={landmarkFocusSpanBlocks}
-              enhanceTilesFn={hasMap && completedLevels.length > 1 ? selectLevelForZoom : undefined}
-              initialView={initialUrlParams.initialView ?? favoriteInitialViewRef.current}
-              onViewportChange={handleViewportChange}
-              onTileSetEnhanced={(next) => {
-                // Persist the upgrade so future page loads start at the higher
-                // level. Runs after MapViewer's internal swap, so the resulting
-                // tileSet prop change is recognised as already-adopted (Case 1
-                // in the tileSet?.id effect) and doesn't re-scale pan/zoom.
-                const lvl = typeof next.id === "number" ? next.id : Number(next.id);
-                if (Number.isFinite(lvl)) setSelectedLevel(lvl);
-              }}
-              overlay={
-                tileSet ? (
-                  <>
-                    {oceansVisible ? (
-                      <OceansOverlayLayer
-                        stats={stats}
-                        imageWidth={tileSet.imageWidth}
-                        imageHeight={tileSet.imageHeight}
-                        viewportBounds={oceansViewportBounds}
-                      />
-                    ) : null}
-                    {rockStrataVisible ? (
-                      <RockStrataOverlayLayer
-                        bounds={rockStrataOverlay.overlayBounds}
-                        overlayUrl={rockStrataOverlay.overlayUrl}
-                        stats={stats}
-                        imageWidth={tileSet.imageWidth}
-                        imageHeight={tileSet.imageHeight}
-                        opacity={rockStrataOpacity}
-                      />
-                    ) : null}
-                    {isAdmin ? (
-                      <ResourcesOverlayLayer
-                        state={resourcesOverlay}
-                        stats={stats}
-                        imageWidth={tileSet.imageWidth}
-                        imageHeight={tileSet.imageHeight}
-                        onDepositClick={setSelectedDeposit}
-                        selectedDeposit={selectedDeposit}
-                      />
-                    ) : null}
-                    {auctionActive && auctionSummary ? (
-                      <>
-                        {showAuctionBuy ? (
-                          <AuctionHeatmapOverlayLayer
-                            stats={stats}
-                            imageWidth={tileSet.imageWidth}
-                            imageHeight={tileSet.imageHeight}
-                            bins={auctionSummary.buyHeatmap}
-                            binSize={auctionSummary.heatmapBin}
-                            variant="buy"
-                            opacity={auctionOpacity}
-                          />
-                        ) : null}
-                        {showAuctionSell ? (
-                          <AuctionHeatmapOverlayLayer
-                            stats={stats}
-                            imageWidth={tileSet.imageWidth}
-                            imageHeight={tileSet.imageHeight}
-                            bins={auctionSummary.sellHeatmap}
-                            binSize={auctionSummary.heatmapBin}
-                            variant="sell"
-                            opacity={auctionOpacity}
-                          />
-                        ) : null}
-                      </>
-                    ) : null}
-                    {isAdmin && areaTool.active ? (
-                      <AdminTraderAreaOverlay
-                        stats={stats}
-                        imageWidth={tileSet.imageWidth}
-                        imageHeight={tileSet.imageHeight}
-                        box={areaTool.box}
-                      />
-                    ) : null}
-                    {previewActive && previewEpicenter ? (
-                      <PreviewEpicenterOverlay
-                        stats={stats}
-                        imageWidth={tileSet.imageWidth}
-                        imageHeight={tileSet.imageHeight}
-                        center={previewEpicenter}
-                        radiusBlocks={previewEpicenterRadius}
-                      />
-                    ) : null}
-                  </>
-                ) : null
-              }
-              cursorMode={
-                previewPickEpicenter || areaPickActive || routePickMode || sailboatPickMode
-                  ? "pick"
-                  : "default"
-              }
-              onWorldClick={handleMapWorldClick}
-              routeOverlay={finalRouteOverlay}
-              connectionSegments={finalConnectionSegments}
-            />
-          )}
-          {!controlsCollapsed && <CenterCrosshair />}
-          {showTranslocators && selectedTranslocator && (
-            <SelectedTranslocatorHeader
-              selectedTranslocator={selectedTranslocator}
-              translocatorPinned={translocatorPinned}
-              handleUnpinTranslocator={handleUnpinTranslocator}
-              onClose={() => {
-                handleUnpinTranslocator();
-                setSelectedTranslocator(null);
-              }}
-            />
-          )}
-          {isFullscreen && climateVisible && (
-            <ClimateHoverReadout
-              hoverCoords={climateHoverCoords}
-              sample={climateHoverSample}
-              visible={climateVisible}
-              altitudeY={climateAltitudeY}
-              floating
-            />
-          )}
-          {isFullscreen && elevationVisible && usingWebCartographer && (
-            <ElevationHoverReadout
-              hoverCoords={climateHoverCoords}
-              sample={elevationHoverSample}
-              floating
-            />
-          )}
-          {isFullscreen && isAdmin && !areaTool.active && (
-            <button
-              type="button"
-              onClick={areaTool.open}
-              className="pointer-events-auto absolute left-3 top-28 z-30 rounded-md border border-destructive/40 bg-background/95 px-3 py-1.5 text-xs font-medium text-destructive shadow-md backdrop-blur hover:bg-destructive/10 sm:left-6"
-            >
-              Remove traders in area
-            </button>
-          )}
-          {isFullscreen && isAdmin && areaTool.active && <AdminTraderAreaPanel tool={areaTool} />}
-          {isFullscreen && (
-            <FullscreenControlsOverlay
-              translocatorCount={translocatorCount}
-              visibleTranslocatorCount={visibleTranslocatorSegments?.length ?? translocatorCount}
-              elkConnectionCount={elkConnectionSegments?.length ?? 0}
-              filteringActive={filteringActive}
-              landmarkCount={landmarkCount}
-              serverLandmarkCount={serverLandmarkCount}
-              miscCount={miscCount}
-              terminusCount={terminusCount}
-              traderCount={traderCount}
-              recentTLCount={recentTLIdSet.size}
-              activeGroupingCount={activeGroupingIds.size}
-              onOpenGroupings={openGroupings}
-              landmarkSearch={landmarkSearch}
-              landmarkSuggestions={searchSuggestions}
-              landmarkSuggestionBadges={searchBadges}
-              onLandmarkSearchChange={setLandmarkSearch}
-              onLandmarkSelect={handleLandmarkSelect}
-              favoriteStartingPosition={favoriteStartingPosition}
-              canSaveCurrentAsHome={lastViewportRef.current != null}
-              onJumpHome={handleJumpHome}
-              onSaveCurrentAsHome={handleSetCurrentAsHome}
-              onClearHome={clearFavoriteStartingPosition}
-              onOpenGoToDialog={handleOpenGoToDialog}
-              auctionLayer={auctionLayer}
-              onAuctionLayerChange={setAuctionLayer}
-              auctionOpacity={auctionOpacity}
-              onAuctionOpacityChange={setAuctionOpacity}
-              rockStrataLegend={rockStrataOverlay.legend}
-              climateLayerMeta={climateOverlay.layerMeta}
-              climateStatus={climateOverlay.status}
-              climateError={climateOverlay.error}
-              stabilitySliceMeta={stabilityOverlay.sliceMeta}
-              stabilityStatus={stabilityOverlay.status}
-              stabilityError={stabilityOverlay.error}
-              elevationStatus={elevationOverlay.status}
-              elevationError={elevationOverlay.error}
-            />
-          )}
-          <MapDrawingUi worldKey={effectiveWcUrl} />
         </div>
         <TLGroupingsDrawer
           open={groupingsOpen}
