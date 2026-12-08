@@ -4,7 +4,10 @@ import { ZoomIn, ZoomOut, RotateCcw, Crosshair, Loader2 } from "lucide-react";
 import { FullscreenCtaButton } from "@/components/tops-map/FullscreenCtaButton";
 import { TLLegendButton } from "@/components/tops-map-viewer/TLLegendButton";
 import { useAppDispatch, useReduxState } from "@/store/hooks";
-import { setShowFullscreen as setShowFullscreenAction } from "@/store/slices/mapView";
+import {
+  setShowFullscreen as setShowFullscreenAction,
+  setSelectedRapid as setSelectedRapidAction,
+} from "@/store/slices/mapView";
 import {
   drawTraderMarker,
   drawTLEndpoint,
@@ -2150,6 +2153,33 @@ export function MapViewer({
         onWorldClick(worldX, worldZ);
         return;
       }
+      // Single rapid: remember it so the Rapids panel can link to the calculator.
+      if (containerRef.current && projectedOverlayPoints.length > 0) {
+        const rect = containerRef.current.getBoundingClientRect();
+        const imgX = (e.clientX - rect.left - panRef.current.x) / zoomRef.current;
+        const imgY = (e.clientY - rect.top - panRef.current.y) / zoomRef.current;
+        const threshold = 14 / Math.max(zoomRef.current, 0.1);
+        let bestSq = threshold * threshold;
+        let hit: ProjectedPointMarker | null = null;
+        for (const pt of projectedOverlayPoints) {
+          if (!pt.tooltip) continue;
+          const dsq = (imgX - pt.x) ** 2 + (imgY - pt.y) ** 2;
+          if (dsq < bestSq) {
+            bestSq = dsq;
+            hit = pt;
+          }
+        }
+        if (hit?.kind === "Rapids" && hit.tooltip) {
+          dispatch(
+            setSelectedRapidAction({
+              x: Math.floor(hit.tooltip.x),
+              y: Math.floor(hit.tooltip.y),
+              z: Math.floor(hit.tooltip.z),
+            }),
+          );
+          return;
+        }
+      }
       if (!onOverlaySegmentClick || !overlaySegments || overlaySegments.length === 0) return;
       if (hoveredOverlayIndex === null) {
         onOverlaySegmentClick(null);
@@ -2158,12 +2188,14 @@ export function MapViewer({
       onOverlaySegmentClick(overlaySegments[hoveredOverlayIndex] ?? null);
     },
     [
+      dispatch,
       hoveredOverlayIndex,
       imgNatural.h,
       imgNatural.w,
       onOverlaySegmentClick,
       onWorldClick,
       overlaySegments,
+      projectedOverlayPoints,
       stats,
     ],
   );

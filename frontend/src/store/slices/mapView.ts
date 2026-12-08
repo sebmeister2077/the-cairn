@@ -230,6 +230,9 @@ export interface MapViewState {
     rapidsReachMode: RapidsReachMode;
     /** Target Y for the `"elevation"` reach mode. */
     rapidsReachMinY: number;
+    /** Last rapid clicked on the map (relative X/Z, absolute Y). Transient —
+     *  never persisted (see `PERSIST_FIELD_BLACKLIST`). */
+    selectedRapid: { x: number; y: number; z: number } | null;
     /**
      * When true, render the static trader *claim* boxes (from the frontend
      * bundle, `map-features.traderclaims.json`) as small dots — white/grey
@@ -452,6 +455,7 @@ export function loadInitialMapViewState(): MapViewState {
         rapidsShowReach: false,
         rapidsReachMode: "max",
         rapidsReachMinY: CLIMATE_SEA_LEVEL,
+        selectedRapid: null,
         showTraderClaims: false,
         showPlayerClaims: false,
         playerClaimsMode: "density",
@@ -581,6 +585,7 @@ export const mapViewSlice = createSlice({
         },
         setShowRapids(state, action: PayloadAction<boolean>) {
             state.showRapids = action.payload;
+            if (!action.payload) state.selectedRapid = null;
         },
         setRapidsShowPredicted(state, action: PayloadAction<boolean>) {
             state.rapidsShowPredicted = action.payload;
@@ -603,6 +608,9 @@ export const mapViewSlice = createSlice({
             const v = action.payload;
             if (!Number.isFinite(v)) return;
             state.rapidsReachMinY = Math.round(Math.max(0, Math.min(ELEVATION_Y_MAX, v)));
+        },
+        setSelectedRapid(state, action: PayloadAction<{ x: number; y: number; z: number } | null>) {
+            state.selectedRapid = action.payload;
         },
         setShowTraderClaims(state, action: PayloadAction<boolean>) {
             state.showTraderClaims = action.payload;
@@ -894,6 +902,7 @@ export const {
     setRapidsShowReach,
     setRapidsReachMode,
     setRapidsReachMinY,
+    setSelectedRapid,
     setShowTraderClaims,
     setShowPlayerClaims,
     setPlayerClaimsMode,

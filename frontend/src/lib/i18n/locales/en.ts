@@ -101,6 +101,7 @@ export const en = {
                 waypointMacro: "Waypoint Macros",
                 alloyCalculator: "Alloy Calculator",
                 charcoalCalculator: "Charcoal Calculator",
+                rapidsCalculator: "Rapids Calculator",
                 marketOverview: "Overview",
                 marketListings: "Listings",
                 marketItems: "Items",
@@ -1554,6 +1555,9 @@ export const en = {
         rapidsReachElevation: "Down to Y",
         rapidsReachNote:
             "Reach = 6 + (rapid Y − target Y) × 5 blocks. Drawn for individual rapids only, not for grouped clusters.",
+        rapidsCalculatorHint: "Click a rapid on the map to open it in the reach calculator.",
+        rapidsOpenInCalculator: "Open rapid ({x}, {y}, {z}) in reach calculator",
+        rapidsClearSelection: "Clear selected rapid",
         rapidsShowing: "Showing {count}",
         rapidsNote:
             "Predicted from the world seed within ±{radius} blocks of spawn, so rapids players destroyed may still show. Faded = possible, badge = confirmed in-game.",
@@ -2135,6 +2139,36 @@ export const en = {
             iframeTitle: "Charcoal calculator (vintagecalc.eu)",
             attribution:
                 "Calculator provided by <link>vintagecalc.eu</link>. All credit for the tool goes to its authors — if it ever fails to load here, open it directly using the link above.",
+        },
+        rapidsCalculator: {
+            pageTitle: "Rapids reach calculator",
+            pageDescription:
+                "Find out how far water from a rapid can be led: enter where your base is to see the Y the water arrives at there, or pick a target Y (e.g. ground level) to see where it gets there.",
+            formula: "Reach = {base} + (source Y − end Y) × {perY} blocks. Water can't flow upward.",
+            sourceTitle: "Rapid source",
+            sourceHint: "The rapid's source block. It's never changed by the calculator.",
+            metric: "Distance",
+            metricStraight: "Straight line",
+            metricPath: "Channel path",
+            metricStraightNote: "Straight-line distance, the same as the reach circles on the map.",
+            metricPathNote:
+                "|ΔX| + |ΔZ| — the length of a block channel, since water can't flow diagonally.",
+            endTitle: "End point",
+            endHint: "Change X or Z to get the Y the water arrives at, or change Y to get the X/Z it reaches.",
+            endY: "Y (elevation)",
+            toSeaLevel: "Sea level (Y {y})",
+            toMaxReach: "Max reach (Y {y})",
+            derivedPosition: "X and Z are calculated from Y, keeping the current direction from the source.",
+            derivedElevation: "Y is the highest elevation the water still arrives at for this X/Z.",
+            resultFromElevation:
+                "Down to Y {y} the water reaches {reach} blocks — in this direction the farthest block is X {x}, Z {z}.",
+            resultFromPosition:
+                "At X {x}, Z {z} ({distance} blocks away) the water arrives at Y {y} or below.",
+            unreachable: "Y {y} is above the rapid source (Y {sourceY}) — water can't flow upward.",
+            statDistance: "Distance (blocks)",
+            statDrop: "Drop (Y)",
+            statReachAtY: "Reach down to Y {y}",
+            statMaxReach: "Max reach (Y {y})",
         },
         tunnel: {
             pageTitle: "Tunnel & road builder",

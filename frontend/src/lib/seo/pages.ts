@@ -167,6 +167,11 @@ export const PAGE_SEO: Record<string, PageSeo> = {
     description:
       "Calculate how much charcoal a Vintage Story charcoal pit produces. Embeds the calculator from vintagecalc.eu.",
   },
+  "/tools/rapids-calculator": {
+    title: "Vintage Story Rapids Reach Calculator",
+    description:
+      "Work out how far water from a Vintage Story rapid reaches: the Y it arrives at at your base, or where it drops to ground level.",
+  },
   "/public/road-workers": {
     title: "Road Workers – Saved Routes",
     description:

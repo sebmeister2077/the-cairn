@@ -113,6 +113,7 @@ import { cn } from "@/lib/helpers/utils";
 import { ErrorBoundary } from "./other/ErrorBoundary";
 import { ToolsAlloyCalculatorPage } from "@/pages/tools/ToolsAlloyCalculatorPage";
 import { ToolsCharcoalCalculatorPage } from "@/pages/tools/ToolsCharcoalCalculatorPage";
+import { ToolsRapidsCalculatorPage } from "@/pages/tools/ToolsRapidsCalculatorPage";
 
 const BASE_CATEGORIES = [
   { value: "/general", labelKey: "app.nav.categories.general" },
@@ -159,6 +160,7 @@ const NavigationRoutes = {
     WaypointMacro: "/tools/waypoints",
     AlloyCalculator: "/tools/alloy-calculator",
     CharcoalCalculator: "/tools/charcoal-calculator",
+    RapidsCalculator: "/tools/rapids-calculator",
   },
   Market: {
     Overview: "/market",
@@ -319,6 +321,7 @@ const subTabs: Subtabs = {
     { value: "/tools/waypoints", labelKey: "app.nav.subtabs.waypointMacro" },
     { value: "/tools/alloy-calculator", labelKey: "app.nav.subtabs.alloyCalculator" },
     { value: "/tools/charcoal-calculator", labelKey: "app.nav.subtabs.charcoalCalculator" },
+    { value: "/tools/rapids-calculator", labelKey: "app.nav.subtabs.rapidsCalculator" },
   ],
   "/rarity": [
     { value: "/rarity/rocks", labelKey: "app.nav.subtabs.rarityRocks" },
@@ -1344,6 +1347,14 @@ export function AppContent() {
             element={
               <ErrorBoundary title="Tools failed" resetKeys={[location.pathname]}>
                 <ToolsCharcoalCalculatorPage />
+              </ErrorBoundary>
+            }
+          />
+          <Route
+            path="/tools/rapids-calculator"
+            element={
+              <ErrorBoundary title="Tools failed" resetKeys={[location.pathname]}>
+                <ToolsRapidsCalculatorPage />
               </ErrorBoundary>
             }
           />

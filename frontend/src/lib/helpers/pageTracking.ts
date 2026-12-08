@@ -52,6 +52,7 @@ const KNOWN_ROUTES: string[] = [
     "/tools",
     "/tools/waypoints",
     "/tools/charcoal-calculator",
+    "/tools/rapids-calculator",
     "/tools/alloy-calculator",
     "/market",
     "/market/listings",

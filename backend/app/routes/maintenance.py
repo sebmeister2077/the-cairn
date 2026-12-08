@@ -41,6 +41,7 @@ KNOWN_COMPONENTS = {
     "tops_contribute_traders_manual": "TOPS Contribute Traders (manual)",
     "tools_alloy_calculator": "Tools Alloy Calculator",
     "tools_charcoal_calculator": "Tools Charcoal Calculator",
+    "tools_rapids_calculator": "Tools Rapids Calculator",
     "tools_waypoint_macro": "Tools Waypoint Macro",
     "tools_tunnel_preview": "Tools Tunnel Preview",
     "rarity_rocks": "Rarity Rocks",

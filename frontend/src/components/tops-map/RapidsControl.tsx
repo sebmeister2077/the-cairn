@@ -1,4 +1,6 @@
-import { useCallback, useMemo } from "react";
+import { useCallback, useMemo, useState } from "react";
+import { Link } from "react-router-dom";
+import { ArrowRight, X } from "lucide-react";
 import { Label } from "../ui/label";
 import { Switch } from "../ui/switch";
 import { Slider } from "../ui/slider";
@@ -11,6 +13,7 @@ import {
   setRapidsShowReach as setRapidsShowReachAction,
   setRapidsReachMode as setRapidsReachModeAction,
   setRapidsReachMinY as setRapidsReachMinYAction,
+  setSelectedRapid as setSelectedRapidAction,
   type RapidsReachMode,
 } from "@/store/slices/mapView";
 import { useRapidsOverlay } from "@/hooks/useRapidsOverlay";
@@ -44,6 +47,10 @@ export function RapidsControl({ variant = "card" }: RapidsControlProps) {
   const showReach = useAppSelector((s) => s.mapView.rapidsShowReach);
   const reachMode = useAppSelector((s) => s.mapView.rapidsReachMode);
   const reachMinY = useAppSelector((s) => s.mapView.rapidsReachMinY);
+  const selectedRapid = useAppSelector((s) => s.mapView.selectedRapid);
+  // Keep the last rapid around so the link can fade out instead of blanking.
+  const [shownRapid, setShownRapid] = useState(selectedRapid);
+  if (selectedRapid && selectedRapid !== shownRapid) setShownRapid(selectedRapid);
 
   const setShowRapids = useCallback(
     (next: boolean) => dispatch(setShowRapidsAction(next)),
@@ -126,6 +133,50 @@ export function RapidsControl({ variant = "card" }: RapidsControlProps) {
                 </span>
               </span>
             )}
+            <div className="grid grid-cols-[minmax(0,1fr)] text-[11px] leading-snug">
+              <p
+                className={cn(
+                  "[grid-area:1/1] min-w-0 self-center text-muted-foreground transition-opacity duration-300 motion-reduce:transition-none",
+                  selectedRapid ? "pointer-events-none opacity-0" : "opacity-100",
+                )}
+                aria-hidden={!!selectedRapid}
+              >
+                {t("topsMap.rapidsCalculatorHint")}
+              </p>
+              <div
+                className={cn(
+                  "[grid-area:1/1] flex min-w-0 items-center gap-1 transition-opacity duration-300 motion-reduce:transition-none",
+                  selectedRapid ? "opacity-100" : "pointer-events-none opacity-0",
+                )}
+                aria-hidden={!selectedRapid}
+                inert={!selectedRapid}
+              >
+                <Link
+                  to={
+                    shownRapid
+                      ? `/tools/rapids-calculator?x=${shownRapid.x}&y=${shownRapid.y}&z=${shownRapid.z}`
+                      : "/tools/rapids-calculator"
+                  }
+                  className="min-w-0 font-medium text-primary hover:underline"
+                >
+                  {t("topsMap.rapidsOpenInCalculator", {
+                    x: shownRapid?.x ?? "–",
+                    y: shownRapid?.y ?? "–",
+                    z: shownRapid?.z ?? "–",
+                  })}
+                  <ArrowRight className="ml-0.5 inline size-3 align-[-2px]" aria-hidden="true" />
+                </Link>
+                <button
+                  type="button"
+                  onClick={() => dispatch(setSelectedRapidAction(null))}
+                  aria-label={t("topsMap.rapidsClearSelection")}
+                  title={t("topsMap.rapidsClearSelection")}
+                  className="ml-auto shrink-0 cursor-pointer rounded p-0.5 text-muted-foreground hover:text-foreground"
+                >
+                  <X className="size-3" aria-hidden="true" />
+                </button>
+              </div>
+            </div>
             <div
               className="cursor-pointer flex items-center gap-2"
               onClick={() => setShowPredicted(!showPredicted)}

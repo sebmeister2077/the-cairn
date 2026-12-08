@@ -96,6 +96,8 @@ const PERSIST_FIELD_BLACKLIST: {
 } = {
     // The panel open + map-pick state is transient UI state.
     siteSearch: ["isOpen", "pickAnchor"],
+    // The clicked rapid only feeds the "open in calculator" link.
+    mapView: ["selectedRapid"],
 };
 
 function omitBlacklistedFields(key: keyof RootState, value: unknown): unknown {

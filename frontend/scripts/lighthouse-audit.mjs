@@ -79,6 +79,7 @@ const PUBLIC_ROUTES = [
   "/tools/waypoints",
   "/tools/alloy-calculator",
   "/tools/charcoal-calculator",
+  "/tools/rapids-calculator",
   "/public/road-workers",
   "/blog",
   "/privacy",

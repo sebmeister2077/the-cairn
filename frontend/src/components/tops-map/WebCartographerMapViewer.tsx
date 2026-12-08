@@ -12,7 +12,10 @@ import { ZoomIn, ZoomOut, RotateCcw, Crosshair } from "lucide-react";
 import { FullscreenCtaButton } from "@/components/tops-map/FullscreenCtaButton";
 import { TLLegendButton } from "@/components/tops-map-viewer/TLLegendButton";
 import { useAppDispatch, useReduxState } from "@/store/hooks";
-import { setShowFullscreen as setShowFullscreenAction } from "@/store/slices/mapView";
+import {
+  setShowFullscreen as setShowFullscreenAction,
+  setSelectedRapid as setSelectedRapidAction,
+} from "@/store/slices/mapView";
 import {
   drawClaimDot,
   drawEmptyClaimMarker,
@@ -2809,6 +2812,17 @@ export function WebCartographerMapViewer({
           );
           return;
         }
+        // Single rapid: remember it so the Rapids panel can link to the calculator.
+        if (hit?.kind === "Rapids" && hit.tooltip) {
+          dispatch(
+            setSelectedRapidAction({
+              x: Math.floor(hit.tooltip.x),
+              y: Math.floor(hit.tooltip.y),
+              z: Math.floor(hit.tooltip.z),
+            }),
+          );
+          return;
+        }
       }
       // Trader-claim marking: a click on a claim dot opens the type picker;
       // a click elsewhere dismisses an open picker. Only users who can
@@ -2848,6 +2862,7 @@ export function WebCartographerMapViewer({
       claimMarkingEnabled,
       projectedPoints,
       t,
+      dispatch,
     ],
   );
 
