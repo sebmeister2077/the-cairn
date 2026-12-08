@@ -14,7 +14,7 @@ import {
   drawTerminusMarker,
   drawRapidsMarker,
   drawRapidsCluster,
-  drawRapidsReachCircles,
+  drawRapidsReachAreas,
   hitRapidReach,
   RAPIDS_REACH_CENTER_HIT_PX,
   RAPIDS_REACH_EDGE_HIT_PX,
@@ -173,7 +173,7 @@ export interface WorldPointMarker {
   /** `"RapidsCluster"` / `"BrokenTLCluster"`: number of markers collapsed
    *  into this one. */
   clusterCount?: number;
-  /** `"Rapids"`: reach radius in world blocks, drawn as a circle when > 0. */
+  /** `"Rapids"`: reach in world blocks (|ΔX| + |ΔZ|), drawn as a diamond when > 0. */
   reachRadius?: number;
   /** `"user"` when this landmark was contributed by a player (backend
    *  stamps `origin: "user"` on the feature's properties), otherwise
@@ -1419,7 +1419,7 @@ export function MapViewer({
       // `pt.color` + `pt.claimed` encode ownership (orange/haloed = claimed,
       // teal = free), likelihood < 1 fades the glyph and confirmed rapids
       // get a badge. Zoomed out, neighbours collapse into sized clusters.
-      drawRapidsReachCircles(ctx, projectedOverlayPoints, zoom, hoveredRapidKey);
+      drawRapidsReachAreas(ctx, projectedOverlayPoints, zoom, hoveredRapidKey);
       for (const pt of projectedOverlayPoints) {
         if (pt.kind === "RapidsCluster") {
           drawRapidsCluster(
@@ -2104,7 +2104,7 @@ export function MapViewer({
           setHoveredPointTooltip(null);
         }
 
-        // Rapid reach hover: the glyph or its circle's edge highlights the circle.
+        // Rapid reach hover: the glyph or its reach area's edge highlights it.
         const zr = Math.max(zoomRef.current, 0.1);
         setHoveredRapidKey(
           hitRapidReach(

@@ -2615,7 +2615,7 @@ export function WebCartographerMapViewer({
         setHoveredPointTooltip(null);
       }
 
-      // Rapid reach hover: the glyph or its circle's edge highlights the circle.
+      // Rapid reach hover: the glyph or its reach area's edge highlights it.
       {
         const hot = hitRapidReach(projectedPoints, sx, sy, RAPIDS_REACH_CENTER_HIT_PX, RAPIDS_REACH_EDGE_HIT_PX);
         if (hot !== hoveredRapidKeyRef.current) {

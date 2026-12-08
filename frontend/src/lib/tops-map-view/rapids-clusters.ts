@@ -173,7 +173,7 @@ export function selectRapidsMarkers(
     const inView = (x: number, z: number) => x >= minX && x <= maxX && z >= minZ && z <= maxZ;
 
     const visible: RapidMarker[] = [];
-    // Off-screen rapids whose reach circle still overlaps the view; drawn only
+    // Off-screen rapids whose reach diamond still overlaps the view; drawn only
     // when rapids aren't clustered, and never counted towards clustering.
     const reaching: RapidMarker[] = [];
     for (const m of markers) {
@@ -181,7 +181,7 @@ export function selectRapidsMarkers(
         else if (m.reachRadius) {
             const dx = m.x < minX ? minX - m.x : m.x > maxX ? m.x - maxX : 0;
             const dz = m.z < minZ ? minZ - m.z : m.z > maxZ ? m.z - maxZ : 0;
-            if (dx * dx + dz * dz <= m.reachRadius * m.reachRadius) reaching.push(m);
+            if (dx + dz <= m.reachRadius) reaching.push(m);
         }
     }
     const ppb = viewport.pixelsPerBlock;

@@ -17,7 +17,7 @@ import {
     cellCenterX,
     cellCenterZ,
     countsPerCell,
-    discCoverage,
+    diamondCoverage,
     squareExtreme,
 } from "./spatial";
 import {
@@ -686,7 +686,7 @@ function createRapidsReachStep(cond: Extract<SiteCondition, { kind: "rapids" }>,
                 buildRapidsReach(set, cond.minLikelihood, cond.excludeClaimed, cond.minElevation),
             );
             reach = r;
-            cover = await store.derive(`${k}:cover`, GRID_CELLS * 4, () => discCoverage(set.points, r.radii, undefined, H));
+            cover = await store.derive(`${k}:cover`, GRID_CELLS * 4, () => diamondCoverage(set.points, r.radii, undefined, GRID_CELL));
         },
         ready: bind,
         coarse: (c) => cover![c] >= cond.minCount,

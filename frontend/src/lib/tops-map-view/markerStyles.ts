@@ -1087,10 +1087,19 @@ export function rapidHoverKey(p: ReachPoint): string | null {
     return p.tooltip ? `${p.tooltip.x},${p.tooltip.z}` : null;
 }
 
+/** Outline of a reach diamond: |dx| + |dy| = r (water flows along X/Z only, see lib/rapids/reach.ts). */
+function traceReachDiamond(ctx: CanvasRenderingContext2D, x: number, y: number, r: number) {
+    ctx.moveTo(x + r, y);
+    ctx.lineTo(x, y + r);
+    ctx.lineTo(x - r, y);
+    ctx.lineTo(x, y - r);
+    ctx.closePath();
+}
+
 /**
- * Hover key of the rapid whose glyph (within `centerTol`) or reach-circle edge
- * (within `edgeTol`) is under (x, y). Glyph hits win over edge hits; among
- * edges the closest one wins. Only rapids with a reach circle count.
+ * Hover key of the rapid whose glyph (within `centerTol`) or reach-diamond
+ * edge (within `edgeTol`) is under (x, y). Glyph hits win over edge hits;
+ * among edges the closest one wins. Only rapids with a reach area count.
  */
 export function hitRapidReach(
     points: ReadonlyArray<ReachPoint>,
@@ -1105,12 +1114,15 @@ export function hitRapidReach(
     let bestEdgeD = edgeTol;
     for (const p of points) {
         if (p.kind !== "Rapids" || !p.reachRadius || p.reachRadius <= 0) continue;
-        const d = Math.hypot(x - p.x, y - p.y);
+        const dx = x - p.x;
+        const dy = y - p.y;
+        const d = Math.hypot(dx, dy);
         if (d <= bestCenterD) {
             bestCenterD = d;
             bestCenter = p;
         }
-        const e = Math.abs(d - p.reachRadius);
+        // Perpendicular distance to the nearest diamond side.
+        const e = Math.abs(Math.abs(dx) + Math.abs(dy) - p.reachRadius) / Math.SQRT2;
         if (e <= bestEdgeD) {
             bestEdgeD = e;
             bestEdge = p;
@@ -1121,12 +1133,12 @@ export function hitRapidReach(
 }
 
 /**
- * Reach circles for individual `"Rapids"` markers (`reachRadius` already in
- * the canvas's units). All circles go into one path so overlapping areas are
+ * Reach diamonds for individual `"Rapids"` markers (`reachRadius` already in
+ * the canvas's units). All diamonds go into one path so overlapping areas are
  * filled once (union) instead of stacking up. The `hotKey` rapid (see
- * {@link hitRapidReach}) gets a stronger circle plus a halo on its centre.
+ * {@link hitRapidReach}) gets a stronger outline plus a halo on its centre.
  */
-export function drawRapidsReachCircles(
+export function drawRapidsReachAreas(
     ctx: CanvasRenderingContext2D,
     points: ReadonlyArray<ReachPoint>,
     zoom: number,
@@ -1138,8 +1150,7 @@ export function drawRapidsReachCircles(
     ctx.beginPath();
     for (const p of points) {
         if (p.kind !== "Rapids" || !p.reachRadius || p.reachRadius <= 0) continue;
-        ctx.moveTo(p.x + p.reachRadius, p.y);
-        ctx.arc(p.x, p.y, p.reachRadius, 0, Math.PI * 2);
+        traceReachDiamond(ctx, p.x, p.y, p.reachRadius);
         any = true;
         if (hotKey && !hot && rapidHoverKey(p) === hotKey) hot = p;
     }
@@ -1155,7 +1166,7 @@ export function drawRapidsReachCircles(
     if (hot && hot.reachRadius) {
         ctx.setLineDash([]);
         ctx.beginPath();
-        ctx.arc(hot.x, hot.y, hot.reachRadius, 0, Math.PI * 2);
+        traceReachDiamond(ctx, hot.x, hot.y, hot.reachRadius);
         ctx.fillStyle = RAPIDS_REACH_HOT_FILL;
         ctx.fill();
         ctx.lineWidth = 3.2 / z;

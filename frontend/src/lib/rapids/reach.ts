@@ -16,8 +16,9 @@ export function rapidReach(rapidY: number, targetY: number): number {
 
 /**
  * How the horizontal distance from the rapid is measured: `"straight"` is the
- * straight line (as drawn by the map's reach circles), `"path"` is the
- * |ΔX| + |ΔZ| length of a block channel (water can't flow diagonally).
+ * straight line, `"path"` is the |ΔX| + |ΔZ| length of a block channel (water
+ * can't flow diagonally) — the diamond the map's reach overlay and the site
+ * search use.
  */
 export type RapidDistanceMetric = "straight" | "path";
 

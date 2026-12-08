@@ -95,8 +95,9 @@ export class PointIndex {
     }
 
     /**
-     * Number of points whose own radius (`radii[id]`, by original index)
-     * covers (x, z). `maxR` must be ≥ every radius; stops early at `cap`.
+     * Number of points whose own reach (`radii[id]`, by original index)
+     * covers (x, z), measured as |dx| + |dz| (a diamond — water flows along
+     * X/Z only). `maxR` must be ≥ every radius; stops early at `cap`.
      */
     countCovering(x: number, z: number, radii: ArrayLike<number>, maxR: number, cap = Infinity): number {
         const bx0 = bucketCoord(x - maxR);
@@ -110,9 +111,7 @@ export class PointIndex {
                 const end = this.start[row + bx + 1];
                 for (let p = this.start[row + bx]; p < end; p++) {
                     const r = radii[this.ids[p]];
-                    const dx = this.xs[p] - x;
-                    const dz = this.zs[p] - z;
-                    if (dx * dx + dz * dz <= r * r && ++count >= cap) return count;
+                    if (Math.abs(this.xs[p] - x) + Math.abs(this.zs[p] - z) <= r && ++count >= cap) return count;
                 }
             }
         }
@@ -575,12 +574,14 @@ export function countsPerCell(coords: Float64Array, keep?: (i: number) => boolea
 }
 
 /**
- * Per cell, the number of discs (centre `coords[i]`, radius `radii[i]`) whose
- * centre lies within `radius + pad` of the cell centre. With `pad` = half the
- * cell diagonal that's an upper bound on the discs reaching any point of the
- * cell. Built with per-row span differences, so cost is O(rows per disc).
+ * Per cell, the number of diamonds (centre `coords[i]`, |dx| + |dz| ≤
+ * `radii[i]`) whose centre lies within `radius + pad` of the cell centre in
+ * that metric. With `pad` = GRID_CELL (the largest |dx| + |dz| from a cell
+ * centre to any point of the cell) that's an upper bound on the diamonds
+ * reaching any point of the cell. Built with per-row span differences, so
+ * cost is O(rows per diamond).
  */
-export function discCoverage(
+export function diamondCoverage(
     coords: Float64Array,
     radii: ArrayLike<number>,
     keep?: (i: number) => boolean,
@@ -597,10 +598,8 @@ export function discCoverage(
         const j0 = Math.max(0, Math.ceil((cz - r - GRID_ORIGIN) / GRID_CELL - 0.5));
         const j1 = Math.min(GRID_N - 1, Math.floor((cz + r - GRID_ORIGIN) / GRID_CELL - 0.5));
         for (let j = j0; j <= j1; j++) {
-            const dz = GRID_ORIGIN + (j + 0.5) * GRID_CELL - cz;
-            const w2 = r * r - dz * dz;
-            if (w2 < 0) continue;
-            const w = Math.sqrt(w2);
+            const w = r - Math.abs(GRID_ORIGIN + (j + 0.5) * GRID_CELL - cz);
+            if (w < 0) continue;
             const i0 = Math.max(0, Math.ceil((cx - w - GRID_ORIGIN) / GRID_CELL - 0.5));
             const i1 = Math.min(GRID_N - 1, Math.floor((cx + w - GRID_ORIGIN) / GRID_CELL - 0.5));
             if (i0 > i1) continue;
