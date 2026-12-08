@@ -61,7 +61,9 @@ CONDITION_PARAMS: Dict[str, Dict[str, Any]] = {
     "ocean": {"inside": "bool"},
     "rapids": {
         "minCount": "num",
+        "mode": {"radius", "reach"},
         "radius": "num",
+        "minElevation": "num",
         "minLikelihood": "num",
         "excludeClaimed": "bool",
     },

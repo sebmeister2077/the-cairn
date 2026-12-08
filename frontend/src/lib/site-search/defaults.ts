@@ -45,7 +45,7 @@ export function defaultCondition(kind: SiteConditionKind): SiteCondition {
         case "ocean":
             return { ...base, kind, inside: false };
         case "rapids":
-            return { ...base, kind, minCount: 2, radius: 300, minLikelihood: 0.5, excludeClaimed: true };
+            return { ...base, kind, minCount: 2, mode: "radius", radius: 300, minElevation: 110, minLikelihood: 0.5, excludeClaimed: true };
         case "claimDistance":
             return { ...base, kind, min: 300, max: null };
         case "claimDensity":
@@ -175,6 +175,10 @@ export function normalizeCondition(raw: unknown): SiteCondition | null {
     if (kind === "stability" && !["surface", "belowSurface", "absolute"].includes(out.at as string)) out.at = "surface";
     if ((kind === "traders" || kind === "anchors") && out.mode !== "each" && out.mode !== "all") out.mode = "any";
     if (kind === "anchors" && out.metric !== "travel") out.metric = "distance";
+    if (kind === "rapids") {
+        if (out.mode !== "reach") out.mode = "radius";
+        out.minElevation = Math.round(num(out.minElevation, 110, 0, 255));
+    }
     return out as unknown as SiteCondition;
 }
 

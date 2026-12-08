@@ -36,6 +36,7 @@ const PARAM_LABELS: Record<string, string> = {
   minPct: "Min stability (%)",
   inside: "Inside an ocean",
   minCount: "Min rapids",
+  minElevation: "Reach down to Y",
   minLikelihood: "Min likelihood",
   excludeClaimed: "Exclude claimed rapids",
   types: "Trader types",

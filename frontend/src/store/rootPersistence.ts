@@ -189,6 +189,8 @@ const NORMALIZE_ON_READ: {
             // Drop malformed/unknown trader-color overrides.
             traderColors: sanitizeTraderColors(merged.traderColors),
             rapidsMinLikelihood: clampUnit(merged.rapidsMinLikelihood, 0.5),
+            rapidsReachMode: merged.rapidsReachMode === "elevation" ? "elevation" : "max",
+            rapidsReachMinY: clampHeight(merged.rapidsReachMinY, 110),
             elevationMode: merged.elevationMode === "band" ? "band" : "relief",
             elevationBandMin: clampHeight(merged.elevationBandMin, RAPID_MIN_Y),
             elevationBandMax: clampHeight(merged.elevationBandMax, ELEVATION_Y_MAX),

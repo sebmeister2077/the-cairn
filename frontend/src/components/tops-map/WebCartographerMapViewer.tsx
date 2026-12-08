@@ -13,7 +13,13 @@ import { FullscreenCtaButton } from "@/components/tops-map/FullscreenCtaButton";
 import { TLLegendButton } from "@/components/tops-map-viewer/TLLegendButton";
 import { useAppDispatch, useReduxState } from "@/store/hooks";
 import { setShowFullscreen as setShowFullscreenAction } from "@/store/slices/mapView";
-import { drawClaimDot, drawEmptyClaimMarker } from "@/lib/tops-map-view/markerStyles";
+import {
+  drawClaimDot,
+  drawEmptyClaimMarker,
+  hitRapidReach,
+  RAPIDS_REACH_CENTER_HIT_PX,
+  RAPIDS_REACH_EDGE_HIT_PX,
+} from "@/lib/tops-map-view/markerStyles";
 import { useTranslation } from "@/lib/i18n";
 import { copyTextToClipboard } from "@/lib/component-helpers/copyToClipboard";
 import { toast } from "@/lib/toast";
@@ -447,6 +453,8 @@ export function WebCartographerMapViewer({
   >([]);
   const [hoveredClaimId, setHoveredClaimId] = useState<string | null>(null);
   const hoveredClaimIdRef = useRef<string | null>(null);
+  const [hoveredRapidKey, setHoveredRapidKey] = useState<string | null>(null);
+  const hoveredRapidKeyRef = useRef<string | null>(null);
   // Screen-projected player-claim markers from the last draw + the currently
   // hovered one (all-mode owner-label-on-hover).
   const projectedPlayerClaimsRef = useRef<
@@ -832,10 +840,11 @@ export function WebCartographerMapViewer({
         likelihood: p.likelihood,
         confirmed: p.confirmed,
         clusterCount: p.clusterCount,
+        reachRadius: p.reachRadius ? p.reachRadius * pixelsPerBlock : undefined,
       });
     }
     return out;
-  }, [overlayPoints, projectWorld]);
+  }, [overlayPoints, projectWorld, pixelsPerBlock]);
 
   const projectedRoute = useMemo(() => {
     if (!routeOverlay) return null;
@@ -1810,6 +1819,7 @@ export function WebCartographerMapViewer({
       rapidsStyle,
       landmarkStyle,
       miscStyle,
+      hotRapidKey: hoveredRapidKey,
       radiusCull,
       viewport: { width: cw, height: ch },
     });
@@ -2102,6 +2112,7 @@ export function WebCartographerMapViewer({
     playerClaimLabelMode,
     hoveredPlayerClaim,
     hoveredClaimId,
+    hoveredRapidKey,
     claimPopover,
   ]);
 
@@ -2601,6 +2612,16 @@ export function WebCartographerMapViewer({
         setHoveredPointTooltip(null);
       }
 
+      // Rapid reach hover: the glyph or its circle's edge highlights the circle.
+      {
+        const hot = hitRapidReach(projectedPoints, sx, sy, RAPIDS_REACH_CENTER_HIT_PX, RAPIDS_REACH_EDGE_HIT_PX);
+        if (hot !== hoveredRapidKeyRef.current) {
+          hoveredRapidKeyRef.current = hot;
+          setHoveredRapidKey(hot);
+          scheduleRedraw();
+        }
+      }
+
       // Trader-claim dot hover (screen-space) — thickens the dot outline.
       if (claimMarkingEnabled) {
         const claimThreshSq = 12 * 12;
@@ -2702,6 +2723,10 @@ export function WebCartographerMapViewer({
     if (hoveredClaimIdRef.current !== null) {
       hoveredClaimIdRef.current = null;
       setHoveredClaimId(null);
+    }
+    if (hoveredRapidKeyRef.current !== null) {
+      hoveredRapidKeyRef.current = null;
+      setHoveredRapidKey(null);
     }
     if (hoveredPlayerClaimRef.current !== null) {
       hoveredPlayerClaimRef.current = null;

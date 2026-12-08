@@ -1066,6 +1066,117 @@ export function drawRapidsCluster(
     ctx.fillText(label, x, y + 0.5 / z);
 }
 
+const RAPIDS_REACH_FILL = "rgba(56, 189, 248, 0.10)"; // sky-400
+const RAPIDS_REACH_STROKE = "rgba(56, 189, 248, 0.75)";
+const RAPIDS_REACH_HOT_FILL = "rgba(56, 189, 248, 0.22)";
+const RAPIDS_REACH_HOT_STROKE = "rgba(186, 230, 253, 1)"; // sky-200
+/** Screen px around a rapid glyph / reach edge that count as hovering it. */
+export const RAPIDS_REACH_CENTER_HIT_PX = 14;
+export const RAPIDS_REACH_EDGE_HIT_PX = 6;
+
+interface ReachPoint {
+    x: number;
+    y: number;
+    kind?: string;
+    reachRadius?: number;
+    tooltip?: { x: number; z: number };
+}
+
+/** Stable hover id for a rapid (its world X/Z, kept in the tooltip) — survives re-projection on pan/zoom. */
+export function rapidHoverKey(p: ReachPoint): string | null {
+    return p.tooltip ? `${p.tooltip.x},${p.tooltip.z}` : null;
+}
+
+/**
+ * Hover key of the rapid whose glyph (within `centerTol`) or reach-circle edge
+ * (within `edgeTol`) is under (x, y). Glyph hits win over edge hits; among
+ * edges the closest one wins. Only rapids with a reach circle count.
+ */
+export function hitRapidReach(
+    points: ReadonlyArray<ReachPoint>,
+    x: number,
+    y: number,
+    centerTol: number,
+    edgeTol: number,
+): string | null {
+    let bestCenter: ReachPoint | null = null;
+    let bestCenterD = centerTol;
+    let bestEdge: ReachPoint | null = null;
+    let bestEdgeD = edgeTol;
+    for (const p of points) {
+        if (p.kind !== "Rapids" || !p.reachRadius || p.reachRadius <= 0) continue;
+        const d = Math.hypot(x - p.x, y - p.y);
+        if (d <= bestCenterD) {
+            bestCenterD = d;
+            bestCenter = p;
+        }
+        const e = Math.abs(d - p.reachRadius);
+        if (e <= bestEdgeD) {
+            bestEdgeD = e;
+            bestEdge = p;
+        }
+    }
+    const hit = bestCenter ?? bestEdge;
+    return hit ? rapidHoverKey(hit) : null;
+}
+
+/**
+ * Reach circles for individual `"Rapids"` markers (`reachRadius` already in
+ * the canvas's units). All circles go into one path so overlapping areas are
+ * filled once (union) instead of stacking up. The `hotKey` rapid (see
+ * {@link hitRapidReach}) gets a stronger circle plus a halo on its centre.
+ */
+export function drawRapidsReachCircles(
+    ctx: CanvasRenderingContext2D,
+    points: ReadonlyArray<ReachPoint>,
+    zoom: number,
+    hotKey: string | null = null,
+) {
+    const z = Math.max(zoom, 0.1);
+    let any = false;
+    let hot: ReachPoint | null = null;
+    ctx.beginPath();
+    for (const p of points) {
+        if (p.kind !== "Rapids" || !p.reachRadius || p.reachRadius <= 0) continue;
+        ctx.moveTo(p.x + p.reachRadius, p.y);
+        ctx.arc(p.x, p.y, p.reachRadius, 0, Math.PI * 2);
+        any = true;
+        if (hotKey && !hot && rapidHoverKey(p) === hotKey) hot = p;
+    }
+    if (!any) return;
+    ctx.save();
+    ctx.fillStyle = RAPIDS_REACH_FILL;
+    ctx.fill("nonzero");
+    ctx.setLineDash([5 / z, 4 / z]);
+    ctx.lineWidth = 1.2 / z;
+    ctx.strokeStyle = RAPIDS_REACH_STROKE;
+    ctx.stroke();
+
+    if (hot && hot.reachRadius) {
+        ctx.setLineDash([]);
+        ctx.beginPath();
+        ctx.arc(hot.x, hot.y, hot.reachRadius, 0, Math.PI * 2);
+        ctx.fillStyle = RAPIDS_REACH_HOT_FILL;
+        ctx.fill();
+        ctx.lineWidth = 3.2 / z;
+        ctx.strokeStyle = OUTLINE;
+        ctx.stroke();
+        ctx.lineWidth = 1.8 / z;
+        ctx.strokeStyle = RAPIDS_REACH_HOT_STROKE;
+        ctx.stroke();
+
+        // Centre halo, drawn under the rapid glyph.
+        ctx.beginPath();
+        ctx.arc(hot.x, hot.y, 11 / z, 0, Math.PI * 2);
+        ctx.fillStyle = "rgba(56, 189, 248, 0.45)";
+        ctx.fill();
+        ctx.lineWidth = 1.6 / z;
+        ctx.strokeStyle = RAPIDS_REACH_HOT_STROKE;
+        ctx.stroke();
+    }
+    ctx.restore();
+}
+
 function drawRapidsGlyph(
     ctx: CanvasRenderingContext2D,
     x: number,

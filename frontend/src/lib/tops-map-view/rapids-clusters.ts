@@ -9,6 +9,7 @@
 
 import type { WorldPointMarker } from "@/components/tops-map-viewer/MapViewer";
 import { RAPIDS_CLAIMED_COLOR, RAPIDS_UNCLAIMED_COLOR, type RapidMarker } from "@/lib/rapids/merge";
+import { rapidReach } from "@/lib/rapids/reach";
 
 /** Grid cell sizes (blocks), smallest first. Each is a zoom threshold. The
  *  coarsest levels keep cells ≥ TARGET_CELL_PX apart even fully zoomed out. */
@@ -58,6 +59,23 @@ export function filterRapids(
         out.push(m);
     }
     return out;
+}
+
+/**
+ * Copies of `markers` carrying their reach radius down to `targetY` (see
+ * lib/rapids/reach.ts), with the reach added to the hover tooltip. Rapids that
+ * can't reach that low get no radius.
+ */
+export function withRapidsReach(markers: ReadonlyArray<RapidMarker>, targetY: number): RapidMarker[] {
+    return markers.map((m) => {
+        const reach = rapidReach(m.y, targetY);
+        const note = reach > 0 ? `reach ${reach.toLocaleString()} blocks to Y ${targetY}` : `can't reach Y ${targetY}`;
+        return {
+            ...m,
+            reachRadius: reach > 0 ? reach : undefined,
+            tooltip: m.tooltip ? { ...m.tooltip, detail: m.tooltip.detail ? `${m.tooltip.detail} · ${note}` : note } : m.tooltip,
+        };
+    });
 }
 
 // Cell indices stay within ±2^15 for any world we render, so pack (cx, cz)
@@ -155,10 +173,20 @@ export function selectRapidsMarkers(
     const inView = (x: number, z: number) => x >= minX && x <= maxX && z >= minZ && z <= maxZ;
 
     const visible: RapidMarker[] = [];
-    for (const m of markers) if (inView(m.x, m.z)) visible.push(m);
+    // Off-screen rapids whose reach circle still overlaps the view; drawn only
+    // when rapids aren't clustered, and never counted towards clustering.
+    const reaching: RapidMarker[] = [];
+    for (const m of markers) {
+        if (inView(m.x, m.z)) visible.push(m);
+        else if (m.reachRadius) {
+            const dx = m.x < minX ? minX - m.x : m.x > maxX ? m.x - maxX : 0;
+            const dz = m.z < minZ ? minZ - m.z : m.z > maxZ ? m.z - maxZ : 0;
+            if (dx * dx + dz * dz <= m.reachRadius * m.reachRadius) reaching.push(m);
+        }
+    }
     const ppb = viewport.pixelsPerBlock;
     if (visible.length < RAPIDS_CLUSTER_MIN_VISIBLE || !levels || levels.length === 0 || !ppb) {
-        return visible;
+        return reaching.length > 0 ? visible.concat(reaching) : visible;
     }
 
     const level = pickLevel(levels, ppb);

@@ -152,8 +152,10 @@ import { useRapidsOverlay } from "@/hooks/useRapidsOverlay";
 import {
   buildRapidsClusterLevels,
   filterRapids,
+  withRapidsReach,
   type RapidsViewport,
 } from "@/lib/tops-map-view/rapids-clusters";
+import { RAPID_REACH_FLOOR_Y } from "@/lib/rapids/reach";
 import { buildBrokenTLClusterLevels } from "@/lib/tops-map-view/broken-tl-clusters";
 import { useTraderClaims } from "@/hooks/useTraderClaims";
 import { useTraderColors } from "@/hooks/useTraderColors";
@@ -874,17 +876,23 @@ export function TOPSMapViewPage() {
   const rapidsShowPredicted = useAppSelector((s) => s.mapView.rapidsShowPredicted);
   const rapidsMinLikelihood = useAppSelector((s) => s.mapView.rapidsMinLikelihood);
   const rapidsShowClaimed = useAppSelector((s) => s.mapView.rapidsShowClaimed);
-  const rapidsMarkers = useMemo(
-    () =>
-      rapidsQuery.data
-        ? filterRapids(rapidsQuery.data.markers, {
-            showPredicted: rapidsShowPredicted,
-            minLikelihood: rapidsMinLikelihood,
-            showClaimed: rapidsShowClaimed,
-          })
-        : undefined,
-    [rapidsQuery.data, rapidsShowPredicted, rapidsMinLikelihood, rapidsShowClaimed],
-  );
+  const rapidsShowReach = useAppSelector((s) => s.mapView.rapidsShowReach);
+  const rapidsReachMode = useAppSelector((s) => s.mapView.rapidsReachMode);
+  const rapidsReachMinY = useAppSelector((s) => s.mapView.rapidsReachMinY);
+  const rapidsReachTargetY = !rapidsShowReach
+    ? null
+    : rapidsReachMode === "elevation"
+      ? rapidsReachMinY
+      : RAPID_REACH_FLOOR_Y;
+  const rapidsMarkers = useMemo(() => {
+    if (!rapidsQuery.data) return undefined;
+    const filtered = filterRapids(rapidsQuery.data.markers, {
+      showPredicted: rapidsShowPredicted,
+      minLikelihood: rapidsMinLikelihood,
+      showClaimed: rapidsShowClaimed,
+    });
+    return rapidsReachTargetY == null ? filtered : withRapidsReach(filtered, rapidsReachTargetY);
+  }, [rapidsQuery.data, rapidsShowPredicted, rapidsMinLikelihood, rapidsShowClaimed, rapidsReachTargetY]);
   const rapidsClusterLevels = useMemo(
     () => (rapidsMarkers ? buildRapidsClusterLevels(rapidsMarkers) : null),
     [rapidsMarkers],

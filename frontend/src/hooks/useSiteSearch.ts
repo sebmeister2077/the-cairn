@@ -222,13 +222,15 @@ export function useSiteSearch(): UseSiteSearchResult {
         const points = new Float64Array(markers.length * 2);
         const likelihood = new Float32Array(markers.length);
         const claimed = new Uint8Array(markers.length);
+        const y = new Float32Array(markers.length);
         markers.forEach((m, i) => {
             points[i * 2] = m.x;
             points[i * 2 + 1] = m.z;
             likelihood[i] = m.likelihood;
             claimed[i] = m.claimed ? 1 : 0;
+            y[i] = m.y;
         });
-        return { key: `rp${rapidsQuery.dataUpdatedAt}-${markers.length}`, points, likelihood, claimed };
+        return { key: `rp${rapidsQuery.dataUpdatedAt}-${markers.length}`, points, likelihood, claimed, y };
     }, [needs.rapids, rapidsQuery.data, rapidsQuery.dataUpdatedAt]);
 
     const tlSet = useMemo<SitePointSets["tl"]>(() => {

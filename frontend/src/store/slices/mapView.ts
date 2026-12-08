@@ -41,6 +41,8 @@ import {
  *  the export manifest). Default for the altitude readout = no adjustment. */
 const CLIMATE_SEA_LEVEL = 110;
 
+export type RapidsReachMode = "max" | "elevation";
+
 const SELECTED_LEVEL_LS = "tops-map-selected-level";
 const VIEW_MODE_LS = "tops-map-tl-groupings-view-mode";
 const ACTIVE_LS = "tops-map-tl-groupings-active";
@@ -222,6 +224,12 @@ export interface MapViewState {
     rapidsMinLikelihood: number;
     /** When false, rapids inside a player land claim are hidden. */
     rapidsShowClaimed: boolean;
+    /** Draw each individual (non-clustered) rapid's reach radius. */
+    rapidsShowReach: boolean;
+    /** `"max"`: reach down to RAPID_REACH_FLOOR_Y. `"elevation"`: down to {@link rapidsReachMinY}. */
+    rapidsReachMode: RapidsReachMode;
+    /** Target Y for the `"elevation"` reach mode. */
+    rapidsReachMinY: number;
     /**
      * When true, render the static trader *claim* boxes (from the frontend
      * bundle, `map-features.traderclaims.json`) as small dots — white/grey
@@ -441,6 +449,9 @@ export function loadInitialMapViewState(): MapViewState {
         rapidsShowPredicted: true,
         rapidsMinLikelihood: 0.5,
         rapidsShowClaimed: true,
+        rapidsShowReach: false,
+        rapidsReachMode: "max",
+        rapidsReachMinY: CLIMATE_SEA_LEVEL,
         showTraderClaims: false,
         showPlayerClaims: false,
         playerClaimsMode: "density",
@@ -581,6 +592,17 @@ export const mapViewSlice = createSlice({
         },
         setRapidsShowClaimed(state, action: PayloadAction<boolean>) {
             state.rapidsShowClaimed = action.payload;
+        },
+        setRapidsShowReach(state, action: PayloadAction<boolean>) {
+            state.rapidsShowReach = action.payload;
+        },
+        setRapidsReachMode(state, action: PayloadAction<RapidsReachMode>) {
+            state.rapidsReachMode = action.payload === "elevation" ? "elevation" : "max";
+        },
+        setRapidsReachMinY(state, action: PayloadAction<number>) {
+            const v = action.payload;
+            if (!Number.isFinite(v)) return;
+            state.rapidsReachMinY = Math.round(Math.max(0, Math.min(ELEVATION_Y_MAX, v)));
         },
         setShowTraderClaims(state, action: PayloadAction<boolean>) {
             state.showTraderClaims = action.payload;
@@ -869,6 +891,9 @@ export const {
     setRapidsShowPredicted,
     setRapidsMinLikelihood,
     setRapidsShowClaimed,
+    setRapidsShowReach,
+    setRapidsReachMode,
+    setRapidsReachMinY,
     setShowTraderClaims,
     setShowPlayerClaims,
     setPlayerClaimsMode,

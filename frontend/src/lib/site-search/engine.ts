@@ -5,7 +5,7 @@
 
 import { adjustRainfallNormForY, adjustTemperatureForY } from "@/lib/climate/altitude";
 import { encodePng } from "@/lib/tops-map-view/png";
-import { createStep, surfaceY, type SiteStep, type StepEnv } from "./conditions";
+import { buildRapidsReach, createStep, rapidsReachKey, surfaceY, type SiteStep, type StepEnv } from "./conditions";
 import type { DatasetStore, LoadContext } from "./datasets";
 import { CancelledError } from "./datasets";
 import { connectedComponents, distanceTransform, SeedField } from "./spatial";
@@ -379,6 +379,13 @@ async function scoreFunction(
             const radius = rc?.radius ?? 300;
             const minLik = rc?.minLikelihood ?? 0.5;
             const excl = rc?.excludeClaimed ?? true;
+            if (rc?.mode === "reach") {
+                const minY = rc.minElevation;
+                const reach = await store.derive(rapidsReachKey(set, minLik, excl, minY), set.likelihood.length * 28, () =>
+                    buildRapidsReach(set, minLik, excl, minY),
+                );
+                return (x, z) => -reach.index.countCovering(x, z, reach.radii, reach.maxR);
+            }
             const index = store.pointIndex(
                 `rapids:${set.key}:${minLik}:${excl}:index`,
                 set.points,

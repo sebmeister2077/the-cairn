@@ -8,11 +8,17 @@ import {
   setRapidsShowPredicted as setRapidsShowPredictedAction,
   setRapidsMinLikelihood as setRapidsMinLikelihoodAction,
   setRapidsShowClaimed as setRapidsShowClaimedAction,
+  setRapidsShowReach as setRapidsShowReachAction,
+  setRapidsReachMode as setRapidsReachModeAction,
+  setRapidsReachMinY as setRapidsReachMinYAction,
+  type RapidsReachMode,
 } from "@/store/slices/mapView";
 import { useRapidsOverlay } from "@/hooks/useRapidsOverlay";
 import { filterRapids } from "@/lib/tops-map-view/rapids-clusters";
+import { RAPID_REACH_FLOOR_Y } from "@/lib/rapids/reach";
 import { useTranslation } from "@/lib/i18n";
 import { cn } from "@/lib/helpers/utils";
+import { Choice, NumberField } from "./site-search/fields";
 
 interface RapidsControlProps {
   /** `"card"` for the controls column, `"fullscreen"` for the floating stack. */
@@ -35,6 +41,9 @@ export function RapidsControl({ variant = "card" }: RapidsControlProps) {
   const showPredicted = useAppSelector((s) => s.mapView.rapidsShowPredicted);
   const minLikelihood = useAppSelector((s) => s.mapView.rapidsMinLikelihood);
   const showClaimed = useAppSelector((s) => s.mapView.rapidsShowClaimed);
+  const showReach = useAppSelector((s) => s.mapView.rapidsShowReach);
+  const reachMode = useAppSelector((s) => s.mapView.rapidsReachMode);
+  const reachMinY = useAppSelector((s) => s.mapView.rapidsReachMinY);
 
   const setShowRapids = useCallback(
     (next: boolean) => dispatch(setShowRapidsAction(next)),
@@ -50,6 +59,18 @@ export function RapidsControl({ variant = "card" }: RapidsControlProps) {
   );
   const setShowClaimed = useCallback(
     (next: boolean) => dispatch(setRapidsShowClaimedAction(next)),
+    [dispatch],
+  );
+  const setShowReach = useCallback(
+    (next: boolean) => dispatch(setRapidsShowReachAction(next)),
+    [dispatch],
+  );
+  const setReachMode = useCallback(
+    (next: RapidsReachMode) => dispatch(setRapidsReachModeAction(next)),
+    [dispatch],
+  );
+  const setReachMinY = useCallback(
+    (next: number) => dispatch(setRapidsReachMinYAction(next)),
     [dispatch],
   );
 
@@ -145,6 +166,44 @@ export function RapidsControl({ variant = "card" }: RapidsControlProps) {
               />
               <Label className="cursor-pointer text-xs">{t("topsMap.rapidsShowClaimed")}</Label>
             </div>
+            <div
+              className="cursor-pointer flex items-center gap-2"
+              onClick={() => setShowReach(!showReach)}
+            >
+              <Switch
+                checked={showReach}
+                aria-label={t("topsMap.rapidsShowReach")}
+                className="scale-90"
+              />
+              <Label className="cursor-pointer text-xs">{t("topsMap.rapidsShowReach")}</Label>
+            </div>
+            {showReach && (
+              <div className="flex flex-col gap-1.5 pl-1">
+                <div className="flex flex-wrap items-center gap-2">
+                  <Choice
+                    value={reachMode}
+                    onChange={setReachMode}
+                    options={[
+                      { value: "max", label: t("topsMap.rapidsReachMax", { y: RAPID_REACH_FLOOR_Y }) },
+                      { value: "elevation", label: t("topsMap.rapidsReachElevation") },
+                    ]}
+                  />
+                  {reachMode === "elevation" && (
+                    <NumberField
+                      value={reachMinY}
+                      min={0}
+                      max={255}
+                      suffix="Y"
+                      inputClassName="w-14"
+                      onChange={(v) => setReachMinY(v ?? 110)}
+                    />
+                  )}
+                </div>
+                <p className="text-[11px] text-muted-foreground leading-snug">
+                  {t("topsMap.rapidsReachNote")}
+                </p>
+              </div>
+            )}
             {data?.scanRadiusBlocks != null && (
               <p className="text-[11px] text-muted-foreground leading-snug">
                 {t("topsMap.rapidsNote", { radius: data.scanRadiusBlocks.toLocaleString() })}

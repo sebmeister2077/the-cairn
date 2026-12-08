@@ -186,11 +186,33 @@ export function ConditionCard({ condition, anchorsCount, rockLegend, traderColor
     case "rapids":
       body = (
         <div className="space-y-2">
+          <Choice
+            value={condition.mode}
+            onChange={(mode) => update({ mode })}
+            options={[
+              { value: "radius", label: t("siteSearch.fields.rapidsModeRadius") },
+              { value: "reach", label: t("siteSearch.fields.rapidsModeReach") },
+            ]}
+          />
           <div className="flex flex-wrap items-end gap-3">
             <NumberField label={t("siteSearch.fields.minCount")} value={condition.minCount} min={1} max={500} suffix={t("siteSearch.units.rapids")} onChange={(v) => update({ minCount: Math.round(v ?? 1) })} />
-            <NumberField label={t("siteSearch.fields.radius")} value={condition.radius} min={10} max={5000} suffix={blocks} onChange={(v) => update({ radius: v ?? 300 })} />
+            {condition.mode === "reach" ? (
+              <NumberField
+                label={t("siteSearch.fields.reachMinElevation")}
+                value={condition.minElevation}
+                min={0}
+                max={255}
+                suffix="Y"
+                onChange={(v) => update({ minElevation: Math.round(v ?? 110) })}
+              />
+            ) : (
+              <NumberField label={t("siteSearch.fields.radius")} value={condition.radius} min={10} max={5000} suffix={blocks} onChange={(v) => update({ radius: v ?? 300 })} />
+            )}
             <NumberField label={t("siteSearch.fields.minLikelihood")} value={condition.minLikelihood} min={0} max={1} scale={100} suffix={t("siteSearch.units.percent")} onChange={(v) => update({ minLikelihood: v ?? 0.5 })} />
           </div>
+          {condition.mode === "reach" && (
+            <p className="text-[11px] text-muted-foreground">{t("siteSearch.fields.reachFormula")}</p>
+          )}
           <label className="flex items-center gap-2 text-xs">
             <Switch size="sm" checked={condition.excludeClaimed} onCheckedChange={(v) => update({ excludeClaimed: v })} />
             {t("siteSearch.fields.excludeClaimed")}

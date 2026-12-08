@@ -7,6 +7,7 @@
 // selectivity prior so the estimate works before any data is downloaded.
 
 import { adjustRainfallNormForY, adjustTemperatureForY } from "@/lib/climate/altitude";
+import { rapidReach } from "@/lib/rapids/reach";
 import { TRADER_TYPES } from "@/lib/tops-map-view/trader-types";
 import type { DatasetStore, LoadContext, RasterDatasetId } from "./datasets";
 import {
@@ -16,6 +17,7 @@ import {
     cellCenterX,
     cellCenterZ,
     countsPerCell,
+    discCoverage,
     squareExtreme,
 } from "./spatial";
 import {
@@ -34,6 +36,7 @@ import {
     type SiteAnchor,
     type SiteCandidateMetrics,
     type SiteCondition,
+    type SitePointSets,
     type SiteSearchManifest,
     type SiteWarning,
 } from "./types";
@@ -359,6 +362,7 @@ export function createStep(cond: SiteCondition, env: StepEnv): SiteStep {
             };
 
         case "rapids": {
+            if (cond.mode === "reach") return createRapidsReachStep(cond, env);
             const keyOf = () => {
                 const set = store.points.rapids;
                 return set ? `rapids:${set.key}:${cond.minLikelihood}:${cond.excludeClaimed}` : null;
@@ -617,6 +621,80 @@ export function createStep(cond: SiteCondition, env: StepEnv): SiteStep {
         case "anchors":
             return cond.metric === "travel" ? createAnchorTravelStep(cond, env) : createAnchorDistanceStep(cond, env);
     }
+}
+
+type RapidsSet = NonNullable<SitePointSets["rapids"]>;
+
+export interface RapidsReach {
+    /** Rapids that can reach `minElevation` at all (radius > 0). */
+    index: PointIndex;
+    /** Reach (blocks) per original rapid index; 0 = filtered out / can't reach. */
+    radii: Float32Array;
+    maxR: number;
+}
+
+export function rapidsReachKey(set: RapidsSet, minLikelihood: number, excludeClaimed: boolean, minElevation: number): string {
+    return `rapids:${set.key}:${minLikelihood}:${excludeClaimed}:reach${minElevation}`;
+}
+
+/** Per-rapid reach down to `minElevation`, for the likelihood/claim-filtered rapids. */
+export function buildRapidsReach(set: RapidsSet, minLikelihood: number, excludeClaimed: boolean, minElevation: number): RapidsReach {
+    const n = set.likelihood.length;
+    const radii = new Float32Array(n);
+    let maxR = 0;
+    for (let i = 0; i < n; i++) {
+        if (set.likelihood[i] < minLikelihood || (excludeClaimed && set.claimed[i] === 1)) continue;
+        const r = rapidReach(set.y[i], minElevation);
+        radii[i] = r;
+        if (r > maxR) maxR = r;
+    }
+    return { index: new PointIndex(set.points, (i) => radii[i] > 0), radii, maxR };
+}
+
+/** Rapids condition in "reach" mode: counts rapids whose water can be led to the spot at Y `minElevation`. */
+function createRapidsReachStep(cond: Extract<SiteCondition, { kind: "rapids" }>, env: StepEnv): SiteStep {
+    const { store } = env;
+    const keyOf = () => {
+        const set = store.points.rapids;
+        return set ? rapidsReachKey(set, cond.minLikelihood, cond.excludeClaimed, cond.minElevation) : null;
+    };
+    let reach: RapidsReach | null = null;
+    let cover: Int32Array | null = null;
+    const bind = () => {
+        const k = keyOf();
+        if (!k) return false;
+        reach = store.getDerived<RapidsReach>(k) ?? null;
+        cover = store.getDerived<Int32Array>(`${k}:cover`) ?? null;
+        return reach != null && cover != null;
+    };
+    // Typical rapid source sits around Y 150; only used for the selectivity prior.
+    const typicalR = rapidReach(150, cond.minElevation);
+    return {
+        cond,
+        tier: 2,
+        refines: true,
+        usesFineElevation: false,
+        datasets: () => [],
+        pointSets: ["rapids"],
+        prepKey: () => (keyOf() ? `${keyOf()}:cover` : null),
+        prior: () => Math.max(0.002, Math.min(0.5, 0.15 * discPrior(typicalR, 2000) / Math.max(1, cond.minCount))),
+        prepare: async () => {
+            const set = store.points.rapids;
+            const k = keyOf();
+            if (!set || !k) throw new Error("Rapids data not loaded");
+            const r = await store.derive(k, set.likelihood.length * 28, () =>
+                buildRapidsReach(set, cond.minLikelihood, cond.excludeClaimed, cond.minElevation),
+            );
+            reach = r;
+            cover = await store.derive(`${k}:cover`, GRID_CELLS * 4, () => discCoverage(set.points, r.radii, undefined, H));
+        },
+        ready: bind,
+        coarse: (c) => cover![c] >= cond.minCount,
+        fine: (x, z) => reach!.index.countCovering(x, z, reach!.radii, reach!.maxR, cond.minCount) >= cond.minCount,
+        describe: (x, z, _c, _fi, m) => {
+            if (reach) m.rapidsNearby = reach.index.countCovering(x, z, reach.radii, reach.maxR);
+        },
+    };
 }
 
 function createAnchorDistanceStep(cond: Extract<SiteCondition, { kind: "anchors" }>, env: StepEnv): SiteStep {

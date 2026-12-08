@@ -62,7 +62,11 @@ export type OceanCondition = ConditionBase & { kind: "ocean"; inside: boolean };
 export type RapidsCondition = ConditionBase & {
     kind: "rapids";
     minCount: number;
+    /** `"radius"`: rapids within `radius` blocks. `"reach"`: rapids whose water
+     *  can be led to the spot at Y `minElevation` (see lib/rapids/reach.ts). */
+    mode: "radius" | "reach";
     radius: number;
+    minElevation: number;
     /** 0..1; recorded (seen in-game) rapids count as 1. */
     minLikelihood: number;
     excludeClaimed: boolean;
@@ -218,7 +222,7 @@ export interface SitePointSets {
     traderClaims?: { key: string; points: Float64Array };
     /** Typed trader positions (official + recorded + classified claims). */
     traders?: { key: string; points: Float64Array; types: Uint8Array };
-    rapids?: { key: string; points: Float64Array; likelihood: Float32Array; claimed: Uint8Array };
+    rapids?: { key: string; points: Float64Array; likelihood: Float32Array; claimed: Uint8Array; y: Float32Array };
     tl?: {
         key: string;
         /** x1, z1, x2, z2 per segment. */

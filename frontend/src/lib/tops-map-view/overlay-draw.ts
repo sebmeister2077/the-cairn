@@ -4,6 +4,7 @@ import {
   drawTerminusMarker,
   drawRapidsMarker,
   drawRapidsCluster,
+  drawRapidsReachCircles,
   drawPointMarker,
   DEFAULT_LANDMARK_COLOR,
   DEFAULT_MISC_COLOR,
@@ -69,6 +70,8 @@ export interface OverlayDrawArgs {
   /** User-picked marker shapes for Landmark + Misc point markers. */
   landmarkStyle: string;
   miscStyle: string;
+  /** Hover key (see `hitRapidReach`) of the rapid whose reach circle is highlighted. */
+  hotRapidKey?: string | null;
   /**
    * Optional cursor-radius cull. When non-null, segments whose `tlId`
    * is not in `alwaysShowTLIds` AND whose endpoints are both farther
@@ -186,6 +189,7 @@ export function drawOverlaysScreenSpace(ctx: CanvasRenderingContext2D, args: Ove
     rapidsStyle,
     landmarkStyle,
     miscStyle,
+    hotRapidKey = null,
     radiusCull,
     viewport,
   } = args;
@@ -316,6 +320,9 @@ export function drawOverlaysScreenSpace(ctx: CanvasRenderingContext2D, args: Ove
 
   // ── Point markers ────────────────────────────────────────────────────────
   if (points.length > 0) {
+    // Rapids reach circles first so every glyph stays on top of them.
+    drawRapidsReachCircles(ctx, points, 1, hotRapidKey);
+
     // Base (Landmark) + Misc points — each kind uses its own user-picked
     // marker shape + colour. Everything with a dedicated glyph below is
     // skipped here.

@@ -11,6 +11,10 @@ import {
   drawTerminusMarker,
   drawRapidsMarker,
   drawRapidsCluster,
+  drawRapidsReachCircles,
+  hitRapidReach,
+  RAPIDS_REACH_CENTER_HIT_PX,
+  RAPIDS_REACH_EDGE_HIT_PX,
   drawPointMarker,
   DEFAULT_LANDMARK_COLOR,
   DEFAULT_MISC_COLOR,
@@ -166,6 +170,8 @@ export interface WorldPointMarker {
   /** `"RapidsCluster"` / `"BrokenTLCluster"`: number of markers collapsed
    *  into this one. */
   clusterCount?: number;
+  /** `"Rapids"`: reach radius in world blocks, drawn as a circle when > 0. */
+  reachRadius?: number;
   /** `"user"` when this landmark was contributed by a player (backend
    *  stamps `origin: "user"` on the feature's properties), otherwise
    *  undefined for seed / official data. Used to distinguish
@@ -187,6 +193,8 @@ export interface ProjectedPointMarker {
   likelihood?: number;
   confirmed?: boolean;
   clusterCount?: number;
+  /** Reach radius in the projected space's units (screen / image px). */
+  reachRadius?: number;
 }
 export type LandmarkProperty = {
   label: string;
@@ -486,6 +494,7 @@ export function MapViewer({
   // `tooltip` payload (e.g. recorded broken translocators). `left`/`top` are
   // container-relative pixel coordinates of the cursor.
   const [hoveredPointTooltip, setHoveredPointTooltip] = useState<HoveredPointTooltip | null>(null);
+  const [hoveredRapidKey, setHoveredRapidKey] = useState<string | null>(null);
   // Natural pixel size of the blob-mode `<img>`. In tile mode we derive
   // dimensions from the tileSet directly (see `imgNatural` below).
   const [blobImgNatural, setBlobImgNatural] = useState({ w: 0, h: 0 });
@@ -788,6 +797,7 @@ export function MapViewer({
 
     const toImgX = (x: number) => ((x - stats.start_x) / stats.width_blocks) * imgNatural.w;
     const toImgY = (z: number) => ((z - stats.start_z) / stats.height_blocks) * imgNatural.h;
+    const imgPerBlock = imgNatural.w / stats.width_blocks;
 
     const projected: ProjectedPointMarker[] = [];
     for (const pt of overlayPoints) {
@@ -805,6 +815,7 @@ export function MapViewer({
         likelihood: pt.likelihood,
         confirmed: pt.confirmed,
         clusterCount: pt.clusterCount,
+        reachRadius: pt.reachRadius ? pt.reachRadius * imgPerBlock : undefined,
       });
     }
 
@@ -1405,6 +1416,7 @@ export function MapViewer({
       // `pt.color` + `pt.claimed` encode ownership (orange/haloed = claimed,
       // teal = free), likelihood < 1 fades the glyph and confirmed rapids
       // get a badge. Zoomed out, neighbours collapse into sized clusters.
+      drawRapidsReachCircles(ctx, projectedOverlayPoints, zoom, hoveredRapidKey);
       for (const pt of projectedOverlayPoints) {
         if (pt.kind === "RapidsCluster") {
           drawRapidsCluster(
@@ -1689,6 +1701,7 @@ export function MapViewer({
     containerSize.w,
     highlightedSegmentIndices,
     hoveredOverlayIndex,
+    hoveredRapidKey,
     imgNatural.h,
     imgNatural.w,
     pan.x,
@@ -2087,6 +2100,18 @@ export function MapViewer({
         } else if (hoveredPointTooltip) {
           setHoveredPointTooltip(null);
         }
+
+        // Rapid reach hover: the glyph or its circle's edge highlights the circle.
+        const zr = Math.max(zoomRef.current, 0.1);
+        setHoveredRapidKey(
+          hitRapidReach(
+            projectedOverlayPoints,
+            imgX,
+            imgY,
+            RAPIDS_REACH_CENTER_HIT_PX / zr,
+            RAPIDS_REACH_EDGE_HIT_PX / zr,
+          ),
+        );
       }
     },
     [
@@ -2106,6 +2131,7 @@ export function MapViewer({
     setHoverCoords(null);
     setHoveredOverlayIndex(null);
     setHoveredPointTooltip(null);
+    setHoveredRapidKey(null);
   }, []);
 
   const handleOverlayClick = useCallback(

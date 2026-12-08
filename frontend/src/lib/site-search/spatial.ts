@@ -94,6 +94,31 @@ export class PointIndex {
         return count;
     }
 
+    /**
+     * Number of points whose own radius (`radii[id]`, by original index)
+     * covers (x, z). `maxR` must be ≥ every radius; stops early at `cap`.
+     */
+    countCovering(x: number, z: number, radii: ArrayLike<number>, maxR: number, cap = Infinity): number {
+        const bx0 = bucketCoord(x - maxR);
+        const bx1 = bucketCoord(x + maxR);
+        const bz0 = bucketCoord(z - maxR);
+        const bz1 = bucketCoord(z + maxR);
+        let count = 0;
+        for (let bz = bz0; bz <= bz1; bz++) {
+            const row = bz * NB;
+            for (let bx = bx0; bx <= bx1; bx++) {
+                const end = this.start[row + bx + 1];
+                for (let p = this.start[row + bx]; p < end; p++) {
+                    const r = radii[this.ids[p]];
+                    const dx = this.xs[p] - x;
+                    const dz = this.zs[p] - z;
+                    if (dx * dx + dz * dz <= r * r && ++count >= cap) return count;
+                }
+            }
+        }
+        return count;
+    }
+
     /** Distance to the nearest point, or `Infinity` when none lies within `maxR`. */
     nearest(x: number, z: number, maxR = Infinity): number {
         if (this.size === 0) return Infinity;
@@ -545,6 +570,47 @@ export function countsPerCell(coords: Float64Array, keep?: (i: number) => boolea
         if (keep && !keep(p)) continue;
         const c = cellOf(coords[p * 2], coords[p * 2 + 1]);
         if (c >= 0) counts[c]++;
+    }
+    return counts;
+}
+
+/**
+ * Per cell, the number of discs (centre `coords[i]`, radius `radii[i]`) whose
+ * centre lies within `radius + pad` of the cell centre. With `pad` = half the
+ * cell diagonal that's an upper bound on the discs reaching any point of the
+ * cell. Built with per-row span differences, so cost is O(rows per disc).
+ */
+export function discCoverage(
+    coords: Float64Array,
+    radii: ArrayLike<number>,
+    keep?: (i: number) => boolean,
+    pad = 0,
+): Int32Array {
+    const counts = new Int32Array(GRID_CELLS);
+    const n = coords.length >> 1;
+    for (let p = 0; p < n; p++) {
+        if (keep && !keep(p)) continue;
+        const r = radii[p] + pad;
+        if (!(r > 0)) continue;
+        const cx = coords[p * 2];
+        const cz = coords[p * 2 + 1];
+        const j0 = Math.max(0, Math.ceil((cz - r - GRID_ORIGIN) / GRID_CELL - 0.5));
+        const j1 = Math.min(GRID_N - 1, Math.floor((cz + r - GRID_ORIGIN) / GRID_CELL - 0.5));
+        for (let j = j0; j <= j1; j++) {
+            const dz = GRID_ORIGIN + (j + 0.5) * GRID_CELL - cz;
+            const w2 = r * r - dz * dz;
+            if (w2 < 0) continue;
+            const w = Math.sqrt(w2);
+            const i0 = Math.max(0, Math.ceil((cx - w - GRID_ORIGIN) / GRID_CELL - 0.5));
+            const i1 = Math.min(GRID_N - 1, Math.floor((cx + w - GRID_ORIGIN) / GRID_CELL - 0.5));
+            if (i0 > i1) continue;
+            counts[j * GRID_N + i0]++;
+            if (i1 + 1 < GRID_N) counts[j * GRID_N + i1 + 1]--;
+        }
+    }
+    for (let j = 0; j < GRID_N; j++) {
+        const row = j * GRID_N;
+        for (let i = 1; i < GRID_N; i++) counts[row + i] += counts[row + i - 1];
     }
     return counts;
 }

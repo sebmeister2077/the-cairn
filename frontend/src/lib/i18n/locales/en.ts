@@ -1549,6 +1549,11 @@ export const en = {
         rapidsMinLikelihood: "Min. likelihood",
         rapidsCertainOnly: "certain only",
         rapidsShowClaimed: "Show claimed rapids",
+        rapidsShowReach: "Show reach radius",
+        rapidsReachMax: "Max (to Y {y})",
+        rapidsReachElevation: "Down to Y",
+        rapidsReachNote:
+            "Reach = 6 + (rapid Y − target Y) × 5 blocks. Drawn for individual rapids only, not for grouped clusters.",
         rapidsShowing: "Showing {count}",
         rapidsNote:
             "Predicted from the world seed within ±{radius} blocks of spawn, so rapids players destroyed may still show. Faded = possible, badge = confirmed in-game.",
@@ -2534,6 +2539,10 @@ export const en = {
             minCount: "At least",
             minLikelihood: "Min chance",
             excludeClaimed: "Ignore claimed rapids",
+            rapidsModeRadius: "Within distance",
+            rapidsModeReach: "Can reach elevation",
+            reachMinElevation: "Down to",
+            reachFormula: "Counts rapids whose water can be led here at that Y: reach = 6 + (rapid Y − target Y) × 5 blocks.",
             traderTypes: "Trader types (none selected = any)",
             modeAny: "Any of them",
             modeEach: "Each of them",
