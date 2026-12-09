@@ -28,7 +28,9 @@ export interface BuildLandmarkPointsArgs {
     traderTypeFilterSet: Set<string>;
     recordedBrokenTLsVisible: boolean;
     recordedFeatures: RecordedMapFeatures | undefined;
-    /** Precomputed cluster levels for `recordedFeatures.brokenTLs`. */
+    /** Recorded broken TLs minus those already repaired (see broken-tl-fixed.ts). */
+    unfixedBrokenTLs: WorldPointMarker[] | undefined;
+    /** Precomputed cluster levels for `unfixedBrokenTLs`. */
     brokenTLClusterLevels: BrokenTLClusterLevel[] | null;
     rapidsVisible: boolean;
     /** Rapids after the predicted/likelihood/claimed filters. */
@@ -60,6 +62,7 @@ export function buildLandmarkPoints({
     traderTypeFilterSet,
     recordedBrokenTLsVisible,
     recordedFeatures,
+    unfixedBrokenTLs,
     brokenTLClusterLevels,
     rapidsVisible,
     rapidsMarkers,
@@ -216,9 +219,9 @@ export function buildLandmarkPoints({
     // Recorded broken-translocator overlay (advanced-only, own toggle):
     // viewport-culled and collapsed into count-sized clusters when many are in
     // view (see broken-tl-clusters.ts). Broken TLs carry an X/Y/Z hover
-    // tooltip (relative X/Z + absolute Y).
-    if (recordedBrokenTLsVisible && recordedFeatures) {
-        for (const m of selectBrokenTLMarkers(recordedFeatures.brokenTLs, brokenTLClusterLevels, brokenTLViewportBounds)) {
+    // tooltip (relative X/Z + absolute Y). Already-repaired TLs are excluded.
+    if (recordedBrokenTLsVisible && unfixedBrokenTLs) {
+        for (const m of selectBrokenTLMarkers(unfixedBrokenTLs, brokenTLClusterLevels, brokenTLViewportBounds)) {
             base.push(m);
         }
     }

@@ -47,6 +47,8 @@ import { setRoutePlannerOpen, setRouteShowMovementHeatmap } from "@/store/slices
 import { setSailboatOpen, setSailboatBoatTLEditMode } from "@/store/slices/sailboatRoute";
 import { openSiteSearchPanel } from "@/store/slices/siteSearch";
 import { useRecordedMapFeatures } from "@/hooks/useRecordedMapFeatures";
+import { useActiveTranslocators } from "@/hooks/useActiveTranslocators";
+import { filterFixedBrokenTLs } from "@/lib/tops-map-view/broken-tl-fixed";
 import { useTraderClaims } from "@/hooks/useTraderClaims";
 import { formatDuration } from "@/lib/formatting/format-duration";
 import { useTranslation } from "@/lib/i18n";
@@ -258,6 +260,14 @@ export function FullscreenControlsOverlay({
     showTraders || (showAdvancedMapOptions && showRecordedBrokenTLs),
   );
   const recordedFeatures = recordedFeaturesQuery.data;
+  const { segments: activeTranslocators } = useActiveTranslocators();
+  const unfixedBrokenTLCount = useMemo(
+    () =>
+      recordedFeatures
+        ? filterFixedBrokenTLs(recordedFeatures.brokenTLs, activeTranslocators).length
+        : 0,
+    [recordedFeatures, activeTranslocators],
+  );
   const traderClaimsQuery = useTraderClaims(showAdvancedMapOptions && showTraderClaims);
   const traderTypeFilter = useAppSelector((s) => s.mapView.traderTypeFilter);
   const traderTypeFilterSet = useMemo(() => new Set<string>(traderTypeFilter), [traderTypeFilter]);
@@ -704,7 +714,7 @@ export function FullscreenControlsOverlay({
               <Label className="cursor-pointer">{t("topsMap.showRecordedBrokenTLs")}</Label>
               <span className="text-xs text-muted-foreground">
                 {t("topsMap.totalCount", {
-                  count: (recordedFeatures?.brokenTLs.length ?? 0).toLocaleString(),
+                  count: unfixedBrokenTLCount.toLocaleString(),
                 })}
               </span>
             </div>

@@ -31,7 +31,7 @@
 - [] Increase rapids radius to 100k
 - [] Export Forestry & Fauna areas
 - [] Show preview overlay item count before toggling it on
-- [] Fix currently Broken TLs appear even for fixed TLs
+- [x] Fix some currently Broken TLs appear on the map even if fixed TLs exist for them for the same coordinates
 
 
 # Ways to monetize

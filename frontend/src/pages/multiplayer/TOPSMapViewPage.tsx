@@ -157,6 +157,7 @@ import {
 } from "@/lib/tops-map-view/rapids-clusters";
 import { RAPID_REACH_FLOOR_Y } from "@/lib/rapids/reach";
 import { buildBrokenTLClusterLevels } from "@/lib/tops-map-view/broken-tl-clusters";
+import { filterFixedBrokenTLs } from "@/lib/tops-map-view/broken-tl-fixed";
 import { useTraderClaims } from "@/hooks/useTraderClaims";
 import { useTraderColors } from "@/hooks/useTraderColors";
 import { usePlayerClaims, buildPlayerClaimDensity } from "@/hooks/usePlayerClaims";
@@ -860,13 +861,22 @@ export function TOPSMapViewPage() {
   // layer is on). Deduped against the official traders in `landmarkPoints`.
   const recordedFeaturesQuery = useRecordedMapFeatures(recordedBrokenTLsVisible || showTraders);
   const recordedFeatures = recordedFeaturesQuery.data;
+  // Recorded broken TLs that haven't been repaired since the export — a TL
+  // colocated with a working TL endpoint is already fixed, so it's hidden.
+  const unfixedBrokenTLs = useMemo(
+    () =>
+      recordedFeatures
+        ? filterFixedBrokenTLs(recordedFeatures.brokenTLs, allTranslocators)
+        : undefined,
+    [recordedFeatures, allTranslocators],
+  );
   // Zoomed-out cluster levels for the broken-TL layer; only built while it's on.
   const brokenTLClusterLevels = useMemo(
     () =>
-      recordedBrokenTLsVisible && recordedFeatures
-        ? buildBrokenTLClusterLevels(recordedFeatures.brokenTLs)
+      recordedBrokenTLsVisible && unfixedBrokenTLs
+        ? buildBrokenTLClusterLevels(unfixedBrokenTLs)
         : null,
-    [recordedBrokenTLsVisible, recordedFeatures],
+    [recordedBrokenTLsVisible, unfixedBrokenTLs],
   );
 
   // Rapids (advanced-only, own toggle): recorded + generated, merged in the
@@ -1405,6 +1415,7 @@ export function TOPSMapViewPage() {
         traderTypeFilterSet,
         recordedBrokenTLsVisible,
         recordedFeatures,
+        unfixedBrokenTLs,
         brokenTLClusterLevels,
         rapidsVisible,
         rapidsMarkers,
@@ -1428,6 +1439,7 @@ export function TOPSMapViewPage() {
       traderTypeFilterSet,
       recordedBrokenTLsVisible,
       recordedFeatures,
+      unfixedBrokenTLs,
       brokenTLClusterLevels,
       rapidsVisible,
       rapidsMarkers,
@@ -2791,7 +2803,7 @@ export function TOPSMapViewPage() {
                   setShowOceans={setShowOceans}
                   showRecordedBrokenTLs={showRecordedBrokenTLs}
                   setShowRecordedBrokenTLs={setShowRecordedBrokenTLs}
-                  recordedBrokenTLsCount={recordedFeatures?.brokenTLs.length ?? 0}
+                  recordedBrokenTLsCount={unfixedBrokenTLs?.length ?? 0}
                   hasAccount={Boolean(accountMeQuery.data?.user)}
                   showTraderClaims={showTraderClaims}
                   setShowTraderClaims={setShowTraderClaims}

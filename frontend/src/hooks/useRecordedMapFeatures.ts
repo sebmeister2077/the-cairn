@@ -18,6 +18,7 @@ import { useQuery, type UseQueryResult } from "@tanstack/react-query";
 import type { WorldPointMarker } from "@/components/tops-map-viewer/MapViewer";
 import { TRADER_TYPE_COLORS, mapExportTraderType, type TraderType } from "@/lib/tops-map-view/trader-types";
 import { loadMapFeatures } from "@/lib/tops-map-view/mapFeatures";
+import type { BrokenTLPoint } from "@/lib/tops-map-view/broken-tl-fixed";
 
 interface RecordedVec3 {
     x: number;
@@ -50,8 +51,9 @@ export interface RecordedTraderMarker extends WorldPointMarker {
 }
 
 export interface RecordedMapFeatures {
-    /** Broken-translocator point markers (kind `"BrokenTL"`). */
-    brokenTLs: WorldPointMarker[];
+    /** Broken-translocator point markers (kind `"BrokenTL"`). Includes TLs
+     *  that have since been repaired — see `filterFixedBrokenTLs`. */
+    brokenTLs: BrokenTLPoint[];
     /** Trader point markers (kind `"Trader"`), colored by mapped type. */
     traders: RecordedTraderMarker[];
 }
@@ -66,7 +68,7 @@ function parseRecordedMapFeatures(
     translocatorFeatures: RecordedTranslocator[],
     traderFeatures: RecordedTrader[],
 ): RecordedMapFeatures {
-    const brokenTLs: WorldPointMarker[] = [];
+    const brokenTLs: BrokenTLPoint[] = [];
     for (const tl of translocatorFeatures) {
         const rel = tl.rel;
         const abs = tl.abs;
@@ -80,6 +82,7 @@ function parseRecordedMapFeatures(
         brokenTLs.push({
             x: rel.x,
             z: rel.z,
+            y: isFiniteNumber(abs?.y) ? abs.y : undefined,
             kind: "BrokenTL",
             tooltip: { x: rel.x, y: tipY, z: rel.z },
         });
