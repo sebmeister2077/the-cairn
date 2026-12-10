@@ -162,7 +162,11 @@ export default function App() {
         // inflation index: headline, biweekly trend with confidence band, and a
         // per-category breakdown). Stale snapshots lack it and the Inflation tab
         // shows an empty state until they refetch.
-        buster: "v12-2026-09-30-auction-price-index",
+        //
+        // 2026-12-10 — v13: each `priceIndex.categories[]` entry gained an
+        // `items` list (its matched basket). Stale snapshots lack it and the
+        // category's item list stays hidden until they refetch.
+        buster: "v13-2026-12-10-price-index-category-items",
         dehydrateOptions: {
           shouldDehydrateQuery: (query) => {
             if ((query.meta as { persist?: boolean } | undefined)?.persist !== true) return false;

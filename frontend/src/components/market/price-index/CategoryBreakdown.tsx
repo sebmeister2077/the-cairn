@@ -1,4 +1,5 @@
 import { useState } from "react";
+import { Link } from "react-router-dom";
 import {
   CartesianGrid,
   Line,
@@ -10,15 +11,30 @@ import {
   YAxis,
 } from "recharts";
 import { Card, CardContent } from "@/components/ui/card";
+import { Checkbox } from "@/components/ui/checkbox";
+import {
+  CATEGORY_OVERLAY_COLORS,
+  categoryHasTrend,
+} from "@/components/market/price-index/overlays";
 import { formatGears } from "@/lib/market/auction";
-import type { PriceIndexCategory, PriceIndexCategoryPoint } from "@/models/auction";
+import type {
+  PriceIndexCategory,
+  PriceIndexCategoryItem,
+  PriceIndexCategoryPoint,
+} from "@/models/auction";
 import { cn } from "@/lib/helpers/utils";
 
 export function MarketPriceIndexCategoryBreakdown({
   categories,
+  chartColors,
+  onToggleChart,
 }: {
   categories: PriceIndexCategory[];
+  /** Categories currently drawn on the main chart, mapped to their line color. */
+  chartColors: Map<string, string>;
+  onToggleChart: (category: string, on: boolean) => void;
 }) {
+  const chartFull = chartColors.size >= CATEGORY_OVERLAY_COLORS.length;
   const INITIAL = 15;
   const [showAll, setShowAll] = useState(false);
   const [expanded, setExpanded] = useState<Set<string>>(() => new Set());
@@ -40,36 +56,60 @@ export function MarketPriceIndexCategoryBreakdown({
           Price change by type of item, from the start of tracking to now. Sorted by how much of the
           market they make up. The item count shows how many products back each figure — categories
           with only one or two are rougher estimates. Open a category to see its average price over
-          time.
+          time, or tick it to draw it on the chart above next to the whole market.
         </p>
         <ul className="divide-y divide-border text-sm">
           {visible.sortBy(["gearsTraded"], false).map((c) => {
             const open = expanded.has(c.category);
+            const color = chartColors.get(c.category);
+            const onChart = color !== undefined;
+            const canChart = categoryHasTrend(c);
+            console.log(c.items);
             return (
               <li key={c.category}>
-                <button
-                  type="button"
-                  onClick={() => toggle(c.category)}
-                  aria-expanded={open}
-                  className="flex w-full items-center justify-between gap-3 py-1.5 text-left hover:bg-muted/50"
-                >
-                  <span className="flex items-center gap-1.5">
-                    <ChevronRight open={open} />
-                    <span className="capitalize">{c.category}</span>
-                  </span>
-                  <span className="flex items-center gap-3 tabular-nums">
-                    <span className="text-xs text-muted-foreground min-w-14">
-                      {c.salesCount?.toLocaleString() ?? " - "} sale{c.salesCount === 1 ? "" : "s"}
+                <div className="flex items-center gap-2">
+                  <Checkbox
+                    checked={onChart}
+                    onCheckedChange={(on) => onToggleChart(c.category, on)}
+                    disabled={!onChart && (!canChart || chartFull)}
+                    aria-label={`Show ${c.category} on the price chart`}
+                    title={
+                      onChart
+                        ? "Remove from chart"
+                        : !canChart
+                          ? "Not enough sales to chart this category"
+                          : chartFull
+                            ? `Up to ${CATEGORY_OVERLAY_COLORS.length} categories can be compared at once`
+                            : "Show on chart"
+                    }
+                    style={onChart ? { backgroundColor: color, borderColor: color } : undefined}
+                    className="data-checked:text-white cursor-pointer"
+                  />
+                  <button
+                    type="button"
+                    onClick={() => toggle(c.category)}
+                    aria-expanded={open}
+                    className="flex min-w-0 flex-1 items-center justify-between gap-3 py-1.5 text-left hover:bg-muted/50"
+                  >
+                    <span className="flex items-center gap-1.5">
+                      <ChevronRight open={open} />
+                      <span className="capitalize">{c.category}</span>
                     </span>
-                    <span className="text-xs text-muted-foreground min-w-18">
-                      {formatGears(c.gearsTraded)} traded
+                    <span className="flex items-center gap-3 tabular-nums">
+                      <span className="text-xs text-muted-foreground min-w-14">
+                        {c.salesCount?.toLocaleString() ?? " - "} sale
+                        {c.salesCount === 1 ? "" : "s"}
+                      </span>
+                      <span className="text-xs text-muted-foreground min-w-18">
+                        {formatGears(c.gearsTraded)} traded
+                      </span>
+                      <span className="text-xs text-muted-foreground min-w-14">
+                        {c.basketItems} item{c.basketItems === 1 ? "" : "s"}
+                      </span>
+                      <Pill pct={c.inflationPct} />
                     </span>
-                    <span className="text-xs text-muted-foreground min-w-14">
-                      {c.basketItems} item{c.basketItems === 1 ? "" : "s"}
-                    </span>
-                    <Pill pct={c.inflationPct} />
-                  </span>
-                </button>
+                  </button>
+                </div>
                 <div
                   className="grid transition-[grid-template-rows] duration-300 ease-out"
                   style={{ gridTemplateRows: open ? "1fr" : "0fr" }}
@@ -78,6 +118,7 @@ export function MarketPriceIndexCategoryBreakdown({
                 >
                   <div className="overflow-hidden">
                     <CategoryPriceChart points={c.priceTrend} />
+                    {c.items && c.items.length > 0 && <CategoryItems items={c.items} />}
                   </div>
                 </div>
               </li>
@@ -100,6 +141,35 @@ export function MarketPriceIndexCategoryBreakdown({
 
 function shortDate(iso: string): string {
   return new Date(iso).toLocaleDateString(undefined, { month: "short", day: "numeric" });
+}
+
+function CategoryItems({ items }: { items: PriceIndexCategoryItem[] }) {
+  return (
+    <div className="pb-3 pl-5">
+      <div className="mb-1.5 text-xs text-muted-foreground">
+        {items.length === 1 ? "The item" : `The ${items.length} items`} behind this figure — the
+        ones sold often enough both at the start and recently to compare prices. Biggest by gears
+        traded first.
+      </div>
+      <ul className="grid gap-x-6 sm:grid-cols-2 text-xs">
+        {items.map((it) => (
+          <li key={it.itemId} className="flex items-center justify-between gap-3 py-0.5">
+            <Link
+              to={`/market/items/${it.itemId}`}
+              className="min-w-0 truncate hover:underline"
+              title={it.name}
+            >
+              {it.name || `Item ${it.itemId}`}
+            </Link>
+            <span className="flex shrink-0 items-center gap-3 tabular-nums">
+              <span className="text-muted-foreground">{formatGears(it.gears)}</span>
+              <Pill pct={it.inflationPct} className="min-w-16 text-right" />
+            </span>
+          </li>
+        ))}
+      </ul>
+    </div>
+  );
 }
 
 function CategoryPriceChart({ points }: { points: PriceIndexCategoryPoint[] }) {
@@ -179,13 +249,14 @@ function ChevronRight({ open }: { open: boolean }) {
   );
 }
 
-function Pill({ pct }: { pct: number }) {
+function Pill({ pct, className }: { pct: number; className?: string }) {
   const up = pct >= 0;
   return (
     <span
       className={cn(
         "min-w-20",
         up ? "text-rose-600 dark:text-rose-400" : "text-emerald-600 dark:text-emerald-400",
+        className,
       )}
     >
       {up ? "▲" : "▼"} {up ? "+" : ""}

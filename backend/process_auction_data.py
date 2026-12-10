@@ -2063,11 +2063,11 @@ def _pi_window_cells(
 _PIRel = Tuple[float, float, float]
 
 
-def _pi_relatives(
+def _pi_matched(
     prev: Dict[int, _PICell], now: Dict[int, _PICell], min_sales: int
-) -> List[_PIRel]:
-    """Matched-model relatives for items that traded >= min_sales times in BOTH."""
-    rels: List[_PIRel] = []
+) -> List[Tuple[int, _PIRel]]:
+    """(itemId, relative) for items that traded >= min_sales times in BOTH."""
+    out: List[Tuple[int, _PIRel]] = []
     for item_id, c_now in now.items():
         c_prev = prev.get(item_id)
         if c_prev is None or c_prev.count < min_sales or c_now.count < min_sales:
@@ -2075,8 +2075,15 @@ def _pi_relatives(
         m_prev, m_now = c_prev.median, c_now.median
         if m_prev <= 0 or m_now <= 0:
             continue
-        rels.append((math.log(m_now / m_prev), c_prev.gears, c_now.gears))
-    return rels
+        out.append((item_id, (math.log(m_now / m_prev), c_prev.gears, c_now.gears)))
+    return out
+
+
+def _pi_relatives(
+    prev: Dict[int, _PICell], now: Dict[int, _PICell], min_sales: int
+) -> List[_PIRel]:
+    """Matched-model relatives for items that traded >= min_sales times in BOTH."""
+    return [rel for _, rel in _pi_matched(prev, now, min_sales)]
 
 
 def _pi_weights(rels: List[_PIRel]) -> List[float]:
@@ -2419,9 +2426,26 @@ def build_price_index(records: List[Dict[str, Any]]) -> Optional[Dict[str, Any]]
     for cat, recs in by_cat.items():
         b = _pi_window_cells(recs, t0, t0 + timedelta(days=win))
         rc = _pi_window_cells(recs, tmax - timedelta(days=win), tmax + timedelta(seconds=1))
-        rels = _pi_relatives(b, rc, PRICE_INDEX_MIN_SALES)
+        matched = _pi_matched(b, rc, PRICE_INDEX_MIN_SALES)
+        rels = [rel for _, rel in matched]
         if len(rels) < PRICE_INDEX_CATEGORY_MIN_ITEMS:
             continue
+        names: Dict[int, str] = {}
+        for r in recs:
+            names.setdefault(r["itemId"], r.get("name") or "")
+        # The matched basket behind this category's figure, biggest movers of
+        # gears first, so users can see what the percentage is built from.
+        items = [
+            {
+                "itemId": item_id,
+                "name": names.get(item_id, ""),
+                "inflationPct": round((math.exp(log_rel) - 1.0) * 100.0, 2),
+                "gears": round(gp + gn),
+            }
+            for item_id, (log_rel, gp, gn) in sorted(
+                matched, key=lambda m: m[1][1] + m[1][2], reverse=True
+            )
+        ]
         categories.append(
             {
                 "category": cat,
@@ -2431,6 +2455,7 @@ def build_price_index(records: List[Dict[str, Any]]) -> Optional[Dict[str, Any]]
                 "salesCount": len(recs),
                 "gearsTraded": round(sum(r["price"] for r in recs)),
                 "priceTrend": _pi_category_index_trend(recs, t0, bin_w, last_full + 1),
+                "items": items,
             }
         )
     categories.sort(key=lambda c: c["gears"], reverse=True)
