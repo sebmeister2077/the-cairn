@@ -38,6 +38,8 @@ export interface AuctionFilters {
     showUnsoldPriceHistory: boolean;
     /** Item page: pool variant forms of the same commodity into one fair price. */
     combineVariants: boolean;
+    /** Item page: hide listings the seller cancelled from the Recent listings table. */
+    hideCancelled: boolean;
     /** Comma-separated buyer/seller names to hide from the listings. */
     excludePlayers: string;
     sort: AuctionSortKey;
@@ -58,6 +60,7 @@ export const DEFAULT_AUCTION_FILTERS: AuctionFilters = {
     showAuctionId: false,
     showUnsoldPriceHistory: false,
     combineVariants: true,
+    hideCancelled: false,
     excludePlayers: "",
     sort: "date",
     sortDir: "desc",

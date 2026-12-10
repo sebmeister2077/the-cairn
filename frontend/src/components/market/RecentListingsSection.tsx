@@ -24,6 +24,8 @@ import {
   SelectTrigger,
   SelectValue,
 } from "@/components/ui/select";
+import { useAppDispatch, useAppSelector } from "@/store/hooks";
+import { patchAuctionFilters } from "@/store/slices/auctionFilters";
 import { VirtualTable, type ListingColumn } from "./VirtualTable";
 
 interface RecentListingsSectionProps {
@@ -51,16 +53,21 @@ export function RecentListingsSection({
   const [soldOnly, setSoldOnly] = useState(false);
   const [textFilter, setTextFilter] = useState<TextFilter>("all");
   const [search, setSearch] = useState("");
+  const dispatch = useAppDispatch();
+  // Persisted preference; `=== true` covers envelopes stored before the field existed.
+  const hideCancelled = useAppSelector((s) => s.auctionFilters.hideCancelled === true);
 
   // Newest first by in-game posting time (matches the Game date column),
-  // optionally restricted to sold listings only and by written-text presence.
+  // optionally restricted to sold listings only, without cancelled listings,
+  // and by written-text presence.
   const sortedListings = useMemo(() => {
     let base = soldOnly ? listings.filter((l) => l.sold) : listings;
+    if (hideCancelled) base = base.filter((l) => l.cancelled !== true);
     if (showTextFilter && textFilter !== "all") {
       base = base.filter((l) => (textFilter === "text" ? listingHasText(l) : !listingHasText(l)));
     }
     return [...base].sort((a, b) => (b.postedTotalHours ?? 0) - (a.postedTotalHours ?? 0));
-  }, [listings, soldOnly, showTextFilter, textFilter]);
+  }, [listings, soldOnly, hideCancelled, showTextFilter, textFilter]);
 
   // Free-text filter: matches (case-insensitive, all space-separated terms must
   // hit) against every text column shown — item / variant name, seller, buyer,
@@ -128,6 +135,13 @@ export function RecentListingsSection({
           <label className="flex cursor-pointer items-center gap-2 text-sm text-muted-foreground">
             <Checkbox checked={soldOnly} onCheckedChange={(v) => setSoldOnly(v === true)} />
             Sold only
+          </label>
+          <label className="flex cursor-pointer items-center gap-2 text-sm text-muted-foreground">
+            <Checkbox
+              checked={hideCancelled}
+              onCheckedChange={(v) => dispatch(patchAuctionFilters({ hideCancelled: v === true }))}
+            />
+            Hide cancelled
           </label>
         </div>
       </div>
