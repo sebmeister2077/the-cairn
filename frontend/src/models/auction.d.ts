@@ -477,6 +477,10 @@ export interface PriceIndexTrendPoint {
   binIndex: number;
   /** UTC start of the bucket. */
   startUtc: string;
+  /** UTC end of the bucket (the latest sale for a `partial` bucket). Absent in older snapshots. */
+  endUtc?: string;
+  /** The newest bucket, still filling up — an early "so far" reading. */
+  partial?: boolean;
   /** Index level (100 = prices at the start of recording). */
   index: number;
   /** 95% confidence band around `index`. */
@@ -492,6 +496,10 @@ export interface PriceIndexCategoryPoint {
   binIndex: number;
   /** ISO start of the fortnightly bin. */
   startUtc: string;
+  /** ISO end of the bin (the latest sale for a `partial` bin). Absent in older snapshots. */
+  endUtc?: string;
+  /** The newest bin, still filling up — an early "so far" reading. */
+  partial?: boolean;
   /** Composition-neutral price index (100 = category prices at the start). */
   index: number;
   /** Matched items backing this step's change (0 at the base point). */

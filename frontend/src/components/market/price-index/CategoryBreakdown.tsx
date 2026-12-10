@@ -16,6 +16,14 @@ import {
   CATEGORY_OVERLAY_COLORS,
   categoryHasTrend,
 } from "@/components/market/price-index/overlays";
+import {
+  PARTIAL_DOT,
+  PARTIAL_SUFFIX,
+  periodRow,
+  splitPartialPoint,
+  type PeriodRow,
+} from "@/components/market/price-index/periods";
+import { PeriodTooltip } from "@/components/market/price-index/PeriodTooltip";
 import { formatGears } from "@/lib/market/auction";
 import type {
   PriceIndexCategory,
@@ -23,6 +31,8 @@ import type {
   PriceIndexCategoryPoint,
 } from "@/models/auction";
 import { cn } from "@/lib/helpers/utils";
+
+const CATEGORY_LINE_COLOR = "#3b82f6";
 
 export function MarketPriceIndexCategoryBreakdown({
   categories,
@@ -139,10 +149,6 @@ export function MarketPriceIndexCategoryBreakdown({
   );
 }
 
-function shortDate(iso: string): string {
-  return new Date(iso).toLocaleDateString(undefined, { month: "short", day: "numeric" });
-}
-
 function CategoryItems({ items }: { items: PriceIndexCategoryItem[] }) {
   return (
     <div className="pb-3 pl-5">
@@ -173,12 +179,14 @@ function CategoryItems({ items }: { items: PriceIndexCategoryItem[] }) {
 }
 
 function CategoryPriceChart({ points }: { points: PriceIndexCategoryPoint[] }) {
-  const rows = (points ?? []).map((p) => ({
-    date: shortDate(p.startUtc),
+  const rows: PeriodRow[] = (points ?? []).map((p) => ({
+    ...periodRow(p),
     index: p.index,
     basketItems: p.basketItems,
     sales: p.sales,
   }));
+  splitPartialPoint(rows, ["index"]);
+  const hasPartial = rows[rows.length - 1]?.partial ?? false;
   const hasData = rows.length >= 2;
 
   return (
@@ -199,18 +207,36 @@ function CategoryPriceChart({ points }: { points: PriceIndexCategoryPoint[] }) {
             />
             <ReferenceLine y={100} strokeDasharray="4 4" className="stroke-muted-foreground" />
             <ChartTooltip
-              contentStyle={{ fontSize: 12 }}
-              labelClassName="text-foreground"
-              formatter={(value, _name, item) => [
-                `${(value as number).toFixed(1)} · ${item?.payload?.basketItems ?? 0} item${
-                  item?.payload?.basketItems === 1 ? "" : "s"
-                }`,
-                "Price index",
-              ]}
+              content={(p) => (
+                <PeriodTooltip
+                  active={p.active}
+                  payload={p.payload}
+                  lines={[
+                    {
+                      key: "index",
+                      name: "Price index",
+                      color: CATEGORY_LINE_COLOR,
+                      format: (v, row) =>
+                        `${v.toFixed(1)} · ${row.basketItems ?? 0} item${row.basketItems === 1 ? "" : "s"}`,
+                    },
+                  ]}
+                />
+              )}
             />
+            {hasPartial && (
+              <Line
+                dataKey={"index" + PARTIAL_SUFFIX}
+                stroke={CATEGORY_LINE_COLOR}
+                strokeWidth={2}
+                strokeDasharray="5 4"
+                dot={PARTIAL_DOT}
+                activeDot={false}
+                isAnimationActive={false}
+              />
+            )}
             <Line
               dataKey="index"
-              stroke="#3b82f6"
+              stroke={CATEGORY_LINE_COLOR}
               strokeWidth={2}
               dot={{ r: 2 }}
               connectNulls

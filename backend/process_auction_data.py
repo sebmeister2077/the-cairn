@@ -2302,11 +2302,26 @@ def custom_category_for(raw_category: Optional[str]) -> str:
     return _RAW_TO_CUSTOM_CATEGORY.get(raw_category.lower(), CUSTOM_OTHER_CATEGORY)
 
 
+def _pi_bin_span(
+    t0: datetime, bin_w: timedelta, b: int, tmax: datetime
+) -> Dict[str, Any]:
+    """Start/end of trend bin `b`. The bin holding the latest sale is still filling
+    up, so it ends at `tmax` and is flagged `partial` (an early "so far" reading)."""
+    start, end = t0 + b * bin_w, t0 + (b + 1) * bin_w
+    partial = end > tmax
+    return {
+        "startUtc": start.isoformat(),
+        "endUtc": (tmax if partial else end).isoformat(),
+        "partial": partial,
+    }
+
+
 def _pi_category_index_trend(
     recs: List[Dict[str, Any]],
     t0: datetime,
     bin_w: timedelta,
     n_bins: int,
+    tmax: datetime,
     min_sales: int = PRICE_INDEX_MIN_SALES,
 ) -> List[Dict[str, Any]]:
     """Biweekly matched-model price index for one category, over the same bins as
@@ -2329,7 +2344,7 @@ def _pi_category_index_trend(
         series.append(
             {
                 "binIndex": b,
-                "startUtc": (t0 + b * bin_w).isoformat(),
+                **_pi_bin_span(t0, bin_w, b, tmax),
                 "index": round(idx, 2),
                 "basketItems": basket,
                 "sales": sum(c.count for c in cells[b].values()),
@@ -2352,14 +2367,15 @@ def build_price_index(records: List[Dict[str, Any]]) -> Optional[Dict[str, Any]]
     if span_days < PRICE_INDEX_BIN_DAYS * 2:
         return None
 
-    # --- Trend: biweekly chained trimmed index (drop an incomplete final bin) -- #
+    # --- Trend: biweekly chained trimmed index --------------------------------- #
+    # The last bin (holding the latest sale) is still filling up; it's kept as a
+    # `partial` point so the line reaches the newest data instead of lagging up to
+    # two weeks behind the headline's recent window.
     bin_w = timedelta(days=PRICE_INDEX_BIN_DAYS)
-    last_full = int((tmax - t0) / bin_w)
-    if (tmax - t0) < last_full * bin_w + bin_w:
-        last_full -= 1
+    n_bins = int((tmax - t0) / bin_w) + 1
     bin_cells = [
         _pi_window_cells(sold, t0 + b * bin_w, t0 + (b + 1) * bin_w)
-        for b in range(last_full + 1)
+        for b in range(n_bins)
     ]
     step_rels, basket_sizes, coverages = [], [], []
     for a in range(1, len(bin_cells)):
@@ -2377,7 +2393,7 @@ def build_price_index(records: List[Dict[str, Any]]) -> Optional[Dict[str, Any]]
         trend.append(
             {
                 "binIndex": i,
-                "startUtc": (t0 + i * bin_w).isoformat(),
+                **_pi_bin_span(t0, bin_w, i, tmax),
                 "index": round(idx, 2),
                 "ciLow": round(ci[i][0], 2),
                 "ciHigh": round(ci[i][1], 2),
@@ -2454,7 +2470,7 @@ def build_price_index(records: List[Dict[str, Any]]) -> Optional[Dict[str, Any]]
                 "gears": round(sum(g for _, _, g in rels)),
                 "salesCount": len(recs),
                 "gearsTraded": round(sum(r["price"] for r in recs)),
-                "priceTrend": _pi_category_index_trend(recs, t0, bin_w, last_full + 1),
+                "priceTrend": _pi_category_index_trend(recs, t0, bin_w, n_bins, tmax),
                 "items": items,
             }
         )
