@@ -118,7 +118,6 @@ export function DownloadPage() {
                     <code>publish.key</code> in the same folder.
                   </>
                 )}{" "}
-                Unofficial tool; not affiliated with Anego Studios.
               </p>
             </>
           )}

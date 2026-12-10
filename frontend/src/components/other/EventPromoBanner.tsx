@@ -143,9 +143,7 @@ function PromoBanner({ promo }: { promo: PromoEvent }) {
             />
           ) : null}
 
-          {content.summary ? (
-            <p className="text-sm text-foreground">{content.summary}</p>
-          ) : null}
+          {content.summary ? <p className="text-sm text-foreground">{content.summary}</p> : null}
 
           {content.registration || content.prize || content.hosts ? (
             <ul className="space-y-2 text-sm">
@@ -225,9 +223,7 @@ function PromoBanner({ promo }: { promo: PromoEvent }) {
               }
             />
           ) : null}
-          <p className="text-center text-xs italic text-muted-foreground">
-            Unofficial community event
-          </p>
+          <p className="text-center text-xs italic text-muted-foreground">Community event</p>
         </DialogContent>
       </Dialog>
     </>

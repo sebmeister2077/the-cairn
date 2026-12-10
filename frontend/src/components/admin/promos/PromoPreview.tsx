@@ -145,9 +145,7 @@ export function PromoPreview({
               Read the full announcement
             </Button>
           ) : null}
-          <p className="text-center text-xs italic text-muted-foreground">
-            Unofficial community event
-          </p>
+          <p className="text-center text-xs italic text-muted-foreground">Community event</p>
         </div>
       </section>
     </div>
