@@ -14,7 +14,9 @@ every non-revoked object, merges them, and republishes the public artifacts.
 from __future__ import annotations
 
 import gzip
+import json
 import logging
+import re
 from typing import Iterator, List, Optional
 
 import boto3
@@ -27,6 +29,26 @@ logger = logging.getLogger("uvicorn.error")
 
 # The seed object holds the historical merged capture; always included, no key.
 SEED_ID = "seed"
+
+# VsAuctionExport uploads are stored as "mod-<serverId>" (one object per server).
+MOD_PREFIX = "mod-"
+
+
+def mod_source_id(server_id: str) -> str:
+    """Raw source id for a VsAuctionExport ServerId (sanitized for object keys)."""
+    sid = re.sub(r"[^A-Za-z0-9._-]", "-", (server_id or "").strip()).strip("-")
+    if not sid:
+        raise ValueError("empty serverId")
+    return MOD_PREFIX + sid
+
+
+def is_mod_source(source_id: str) -> bool:
+    return source_id == "mod" or source_id.startswith(MOD_PREFIX)
+
+
+def server_slug(source_id: str) -> str:
+    """The sanitized ServerId part of a ``mod-<serverId>`` source id."""
+    return source_id[len(MOD_PREFIX):] if source_id.startswith(MOD_PREFIX) else source_id
 
 
 def _client():
@@ -156,6 +178,35 @@ def get_raw(source_id: str) -> Optional[bytes]:
 
 def delete_raw(source_id: str) -> None:
     _client().delete_object(Bucket=_bucket(), Key=object_key(source_id))
+
+
+def _server_meta_key(source_id: str) -> str:
+    """Key of a VsAuctionExport server's metadata (ServerId, server name, last
+    snapshot), kept OUTSIDE the raw-events prefix so ``list_raw_ids`` ignores it."""
+    prefix = _prefix()
+    base = prefix.rsplit("/", 1)[0] if "/" in prefix else prefix
+    return f"{base}/servers/{source_id}.json"
+
+
+def put_server_meta(source_id: str, meta: dict) -> None:
+    _client().put_object(
+        Bucket=_bucket(),
+        Key=_server_meta_key(source_id),
+        Body=json.dumps(meta, separators=(",", ":")).encode("utf-8"),
+        ContentType="application/json",
+        CacheControl="no-store",
+    )
+
+
+def get_server_meta(source_id: str) -> Optional[dict]:
+    """Return a server's stored metadata, or None if it has never been recorded."""
+    try:
+        resp = _client().get_object(Bucket=_bucket(), Key=_server_meta_key(source_id))
+        return json.loads(resp["Body"].read().decode("utf-8"))
+    except ClientError as exc:
+        if exc.response.get("Error", {}).get("Code") in ("NoSuchKey", "404"):
+            return None
+        raise
 
 
 def list_raw_ids() -> List[str]:

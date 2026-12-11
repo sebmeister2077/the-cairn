@@ -5,8 +5,16 @@ revoke endpoints). Coalesces a burst of contributions into one rebuild: it waits
 for a quiet window after the last request, capped by a hard max interval so a
 steady stream still refreshes periodically.
 
-A rebuild reads every NON-revoked raw object from the private bucket (plus the
-seed), N-way merges them, recomputes listings/summary/items via
+Each game server's economy is an independent DATASET:
+
+* ``primary`` — the pinned server: the seed + every non-revoked VSProxy
+  contributor + the VsAuctionExport uploads of ``AUCTION_PRIMARY_SERVER_ID``.
+  Published at ``auction/`` (what the Auction Cairn Analytics mod reads).
+* ``mod-<serverId>`` — any other server running VsAuctionExport: only its own
+  uploads. Published at ``auction/servers/<serverId>/``.
+
+A rebuild of one dataset reads only that dataset's raw objects from the private
+bucket, N-way merges them, recomputes listings/summary/items via
 ``process_auction_data.build_artifacts``, and publishes only those computed
 artifacts to the PUBLIC bucket. The raw files never leave the private bucket.
 """
@@ -38,6 +46,31 @@ _request_event: asyncio.Event | None = None
 _worker_task: asyncio.Task | None = None
 # Created lazily inside the running loop (avoids binding to the wrong loop on 3.9).
 _build_lock: asyncio.Lock | None = None
+# Datasets with a pending rebuild request (only touched on the event loop).
+_pending: Set[str] = set()
+
+PRIMARY_DATASET = "primary"
+_PUBLIC_BASE = "auction"
+
+
+def primary_mod_source() -> Optional[str]:
+    """Raw source id of the pinned server's VsAuctionExport uploads, if configured."""
+    sid = (settings.AUCTION_PRIMARY_SERVER_ID or "").strip()
+    return auction_raw_store.mod_source_id(sid) if sid else None
+
+
+def dataset_for_source(source_id: str) -> str:
+    """The dataset (economy) a raw source belongs to."""
+    if auction_raw_store.is_mod_source(source_id) and source_id != primary_mod_source():
+        return source_id
+    return PRIMARY_DATASET
+
+
+def public_prefix(dataset: str) -> str:
+    """Public bucket folder a dataset is published to."""
+    if dataset == PRIMARY_DATASET:
+        return _PUBLIC_BASE
+    return f"{_PUBLIC_BASE}/servers/{auction_raw_store.server_slug(dataset)}"
 
 
 # --------------------------------------------------------------------------- #
@@ -53,20 +86,30 @@ def _has_publish_permission(row: Dict[str, Any]) -> bool:
     return bool(isinstance(extras, dict) and extras.get("map_features_publish"))
 
 
-def _active_source_ids(exclude_ids: Set[str]) -> List[str]:
-    """Raw object ids to include: the seed + every non-revoked contributor (a key
-    with the ``map_features_publish`` permission or a legacy ``auction_contributor``)."""
+def _active_source_ids(exclude_ids: Set[str], dataset: str = PRIMARY_DATASET) -> List[str]:
+    """Raw object ids belonging to ``dataset``.
+
+    Primary: the seed + every non-revoked contributor (a key with the
+    ``map_features_publish`` permission or a legacy ``auction_contributor``) + the
+    pinned server's VsAuctionExport uploads. Any other dataset: only its own
+    ``mod-<serverId>`` object, so separate economies never mix."""
+    raw_ids = auction_raw_store.list_raw_ids()
+    if dataset != PRIMARY_DATASET:
+        return [dataset] if dataset in raw_ids and dataset not in exclude_ids else []
+
+    primary_mod = primary_mod_source()
     out: List[str] = []
-    for sid in auction_raw_store.list_raw_ids():
+    for sid in raw_ids:
         if sid in exclude_ids:
             continue
         if sid == auction_raw_store.SEED_ID:
             out.append(sid)
             continue
-        # Snapshots from the VsAuctionExport mod are stored under "mod"/"mod-<server>"
-        # and are trusted (written only by the global-secret authenticated webhook).
-        if sid == "mod" or sid.startswith("mod-"):
-            out.append(sid)
+        # VsAuctionExport uploads are trusted (written only by the authenticated
+        # webhook) but join the primary dataset only for the pinned server.
+        if auction_raw_store.is_mod_source(sid):
+            if sid == primary_mod:
+                out.append(sid)
             continue
         row = database.get_api_key_by_id(sid)
         if not row or row.get("revoked"):
@@ -77,16 +120,17 @@ def _active_source_ids(exclude_ids: Set[str]) -> List[str]:
     return out
 
 
-def _merge(exclude_ids: Set[str] | None = None) -> List[Dict[str, Any]]:
+def _merge(exclude_ids: Set[str] | None = None, dataset: str = PRIMARY_DATASET) -> List[Dict[str, Any]]:
     exclude_ids = exclude_ids or set()
-    sids = _active_source_ids(exclude_ids)
+    sids = _active_source_ids(exclude_ids, dataset)
     sources: Iterable[Iterable[Dict[str, Any]]] = [
         auction_merge.iter_json_lines(auction_raw_store.iter_raw_lines(sid))
         for sid in sids
     ]
     merged = auction_merge.merge_events(sources)
     logger.info(
-        "[auction-rebuild] merged %d sources -> %d unique auctions",
+        "[auction-rebuild] %s: merged %d sources -> %d unique auctions",
+        dataset,
         len(sids),
         len(merged),
     )
@@ -152,15 +196,33 @@ def _load_known_codes(pad) -> Optional[Set[str]]:
     return codes
 
 
-def _build_and_publish() -> Dict[str, int]:
+def _server_info(dataset: str) -> Optional[Dict[str, Any]]:
+    """ServerId + server name recorded for a per-server dataset's VsAuctionExport server."""
+    source = dataset
+    try:
+        meta = auction_raw_store.get_server_meta(source)
+    except Exception as exc:  # noqa: BLE001 — informational only
+        logger.warning("[auction-rebuild] server meta fetch for %s failed: %s", source, exc)
+        meta = None
+    return {
+        "serverId": (meta or {}).get("serverId") or auction_raw_store.server_slug(source),
+        "serverName": (meta or {}).get("serverName") or None,
+    }
+
+
+def _build_and_publish(dataset: str = PRIMARY_DATASET) -> Dict[str, Any]:
     import auction_r2_publish  # noqa: WPS433 — backend/ module
     import process_auction_data as pad  # noqa: WPS433 — backend/ module
 
+    prefix = public_prefix(dataset)
     # Serialize the heavy section against the map-features rebuild: both briefly
     # allocate large in-memory artifacts and their peaks must not overlap on the
     # 1GB container, or the combined RSS trips the cgroup OOM-killer.
     with REBUILD_MEMORY_LOCK:
-        merged = _merge()
+        merged = _merge(dataset=dataset)
+        if not merged and dataset != PRIMARY_DATASET:
+            logger.info("[auction-rebuild] %s: no data, nothing published", dataset)
+            return {"dataset": dataset, "auctions": 0, "listings": 0, "items": 0}
         registry = _load_registry(pad)
         known_codes = _load_known_codes(pad)
         records, summary, items = pad.build_artifacts(
@@ -168,7 +230,8 @@ def _build_and_publish() -> Dict[str, int]:
         )
         # Snapshot the counts up front so the big object graphs can be released
         # before the publish step (which only reads the files back from disk).
-        result = {
+        result: Dict[str, Any] = {
+            "dataset": dataset,
             "auctions": len(merged),
             "listings": len(records),
             "items": len(items),
@@ -191,9 +254,17 @@ def _build_and_publish() -> Dict[str, int]:
             del items
             reclaim()
             manifest_path = pad.write_manifest(out, [listings_path, summary_path, items_path])
+            # Only per-server datasets carry server info; the primary manifest stays
+            # exactly as before (it is what the published analytics mod reads).
+            server = _server_info(dataset) if dataset != PRIMARY_DATASET else None
+            if server:
+                manifest = json.loads(manifest_path.read_text(encoding="utf-8"))
+                manifest["server"] = server
+                manifest_path.write_text(json.dumps(manifest, indent=2, ensure_ascii=False), encoding="utf-8")
             auction_r2_publish.publish_files_to_bucket(
                 [listings_path, summary_path, items_path, manifest_path],
                 bucket=settings.AUCTION_PUBLIC_BUCKET,
+                prefix=prefix,
                 log=lambda m: logger.info("%s", m),
             )
     try:
@@ -203,6 +274,7 @@ def _build_and_publish() -> Dict[str, int]:
             auctions=result["auctions"],
             listings=result["listings"],
             items=result["items"],
+            note=None if dataset == PRIMARY_DATASET else f"dataset {dataset} -> {prefix}/",
         )
     except Exception:  # noqa: BLE001 — audit must never fail a publish
         logger.exception("[auction-rebuild] failed to write publish audit row")
@@ -232,14 +304,14 @@ def source_impact(key_id: str) -> Dict[str, int]:
 # --------------------------------------------------------------------------- #
 # Async coalescer
 # --------------------------------------------------------------------------- #
-async def rebuild_now() -> Dict[str, int]:
-    """Run a rebuild immediately (single-flight). Awaitable; used by admin ops."""
+async def rebuild_now(dataset: str = PRIMARY_DATASET) -> Dict[str, Any]:
+    """Rebuild one dataset immediately (single-flight). Awaitable; used by admin ops."""
     global _build_lock
     if _build_lock is None:
         _build_lock = asyncio.Lock()
     async with _build_lock:
         loop = asyncio.get_running_loop()
-        return await loop.run_in_executor(None, _build_and_publish)
+        return await loop.run_in_executor(None, _build_and_publish, dataset)
 
 
 async def _worker() -> None:
@@ -259,20 +331,27 @@ async def _worker() -> None:
                 break
             if time.monotonic() - first_requested >= max_interval:
                 break
-        try:
-            result = await rebuild_now()
-            # Release any residual encode/merge graph and hand the freed heap
-            # back to the OS — glibc otherwise keeps it in-arena and RSS ratchets
-            # up across rebuilds.
-            reclaim()
-            logger.info("[auction-rebuild] published %s", result)
-        except Exception as exc:  # noqa: BLE001 — never crash the worker loop
-            logger.warning("[auction-rebuild] failed (will retry on next request): %s", exc)
+        datasets = sorted(_pending) or [PRIMARY_DATASET]
+        _pending.clear()
+        for dataset in datasets:
+            try:
+                result = await rebuild_now(dataset)
+                # Release any residual encode/merge graph and hand the freed heap
+                # back to the OS — glibc otherwise keeps it in-arena and RSS ratchets
+                # up across rebuilds.
+                reclaim()
+                logger.info("[auction-rebuild] published %s", result)
+            except Exception as exc:  # noqa: BLE001 — never crash the worker loop
+                logger.warning(
+                    "[auction-rebuild] %s failed (will retry on next request): %s", dataset, exc
+                )
 
 
-def request_rebuild() -> None:
-    """Signal the coalescer that a rebuild is due (non-blocking, best-effort)."""
+def request_rebuild(dataset: str = PRIMARY_DATASET) -> None:
+    """Signal the coalescer that ``dataset`` needs a rebuild (non-blocking,
+    best-effort). Must be called on the event loop."""
     if _request_event is not None:
+        _pending.add(dataset)
         _request_event.set()
 
 

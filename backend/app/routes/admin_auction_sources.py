@@ -147,8 +147,20 @@ async def revoke_source(
 
 
 @router.post("/admin/auction-rebuild")
-async def force_rebuild(_: str = Depends(require_admin)) -> Dict[str, Any]:
-    result = await auction_rebuild.rebuild_now()
+async def force_rebuild(
+    server_id: Optional[str] = Query(
+        default=None,
+        description="VsAuctionExport ServerId whose dataset to rebuild; omit for the primary dataset",
+    ),
+    _: str = Depends(require_admin),
+) -> Dict[str, Any]:
+    dataset = auction_rebuild.PRIMARY_DATASET
+    if server_id:
+        try:
+            dataset = auction_rebuild.dataset_for_source(auction_raw_store.mod_source_id(server_id))
+        except ValueError:
+            raise HTTPException(status_code=400, detail="invalid server_id")
+    result = await auction_rebuild.rebuild_now(dataset)
     try:
         await asyncio.to_thread(
             db.insert_auction_audit,

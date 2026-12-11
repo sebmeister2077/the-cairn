@@ -19,11 +19,23 @@ Wire contract (produced by the mod's ``Net/WebhookClient.cs``):
     - None mode: no auth headers (allowed only when the receiver has no
       secret/token configured and ``AUCTION_WEBHOOK_REQUIRE_AUTH`` is off).
 
-The accepted auctions are converted to the shared record schema and stored as
-one private object per server (``auction/raw/mod-<serverId>.jsonl.gz``), then the
-public rebuild is triggered — so the mod's cron export flows into the same
-merged/published data as the VSProxy contributions (which post JSONL to
+The accepted auctions are converted to the shared record schema and lattice-merged
+into one private object per server (``auction/raw/mod-<serverId>.jsonl.gz``); the
+envelope's ``serverId`` + ``serverName`` are kept in ``auction/servers/mod-<serverId>.json``.
+Each server is an independent economy: its uploads are rebuilt and published on
+their own at ``auction/servers/<serverId>/``. Only the pinned server
+(``AUCTION_PRIMARY_SERVER_ID``) joins the primary dataset at ``auction/``, merged
+with the VSProxy contributions (which post JSONL to
 ``/api/contribute-auction-events`` with a per-key ``X-API-Key`` instead of HMAC).
+
+Unlike a VSProxy contribution (a cumulative file that may simply overwrite its
+object), a mod snapshot only holds what is currently in the game server's auction
+dictionary plus auctions settled since the last delivered snapshot — vanilla
+deletes fully-settled auctions. By default (``?mode=append``) each snapshot is
+therefore MERGED into the stored object (``auction_merge.merge_events``) so
+history accumulates instead of being replaced. ``?mode=full`` replaces the stored
+object with the snapshot (for re-uploading a complete history). The query string
+is not covered by the HMAC signature.
 """
 
 from __future__ import annotations
@@ -34,16 +46,18 @@ import hmac
 import io
 import json
 import logging
-import re
 import time
+from datetime import datetime, timezone
 from typing import Any, List, Optional
 
-from fastapi import APIRouter, Header, HTTPException, Request
+from fastapi import APIRouter, Header, HTTPException, Query, Request
 from pydantic import BaseModel, Field
+from starlette.concurrency import run_in_threadpool
 
 from ..config import settings
-from ..core import auction_raw_store, auction_rebuild
+from ..core import auction_merge, auction_raw_store, auction_rebuild
 from ..core import database as db
+from ..core.rebuild_memory import REBUILD_MEMORY_LOCK
 
 
 logger = logging.getLogger("uvicorn.error")
@@ -74,6 +88,7 @@ class Auction(BaseModel):
     PostedTotalHours: Optional[float] = None
     ExpireTotalHours: Optional[float] = None
     RetrievableTotalHours: Optional[float] = None
+    InitialDurationHours: Optional[float] = None
     SellerName: Optional[str] = None
     SellerUid: Optional[str] = None
     SellerEntityId: Optional[int] = None
@@ -95,6 +110,7 @@ class Auction(BaseModel):
 class SnapshotEnvelope(BaseModel):
     schemaVersion: int = 1
     serverId: str = ""
+    serverName: str = ""
     snapshotUtc: str = ""
     snapshotId: str = ""
     count: int = 0
@@ -191,14 +207,43 @@ async def _read_json_body(request: Request, content_encoding: Optional[str]) -> 
 # --------------------------------------------------------------------------- #
 _SAMPLE_LOG_COUNT = 5
 # The mod authenticates with the GLOBAL webhook secret (not a per-key API key),
-# so its snapshot is stored under a stable, trusted source id derived from the
-# server id (one object per server, overwritten each snapshot).
-_SOURCE_PREFIX = "mod"
+# so its snapshots are merged into a stable, trusted source id derived from the
+# server id (one cumulative object per server, its own economy/dataset unless it
+# is AUCTION_PRIMARY_SERVER_ID — see auction_rebuild).
+
+# Max seconds an ingest waits for the shared rebuild memory lock before answering
+# 503 (the mod then spools and retries). Keeps the request well inside the mod's
+# default 30s HTTP timeout.
+_INGEST_LOCK_TIMEOUT_SECONDS = 20
 
 
 def _source_id_for(server_id: str) -> str:
-    sid = re.sub(r"[^A-Za-z0-9._-]", "-", (server_id or "").strip()).strip("-")
-    return f"{_SOURCE_PREFIX}-{sid}" if sid else _SOURCE_PREFIX
+    try:
+        return auction_raw_store.mod_source_id(server_id)
+    except ValueError:
+        raise HTTPException(status_code=400, detail="serverId is required")
+
+
+def _record_server(source_id: str, envelope: SnapshotEnvelope, stored: int) -> None:
+    """Keep the server's ServerId + name (and last snapshot) next to its history."""
+    now = datetime.now(timezone.utc).isoformat()
+    try:
+        prev = auction_raw_store.get_server_meta(source_id) or {}
+        auction_raw_store.put_server_meta(
+            source_id,
+            {
+                "serverId": envelope.serverId,
+                "serverName": envelope.serverName or prev.get("serverName") or "",
+                "sourceId": source_id,
+                "firstSeenUtc": prev.get("firstSeenUtc") or now,
+                "lastSnapshotUtc": envelope.snapshotUtc,
+                "lastSnapshotId": envelope.snapshotId,
+                "lastReceivedUtc": now,
+                "storedAuctions": stored,
+            },
+        )
+    except Exception:  # noqa: BLE001 — metadata must never fail ingest
+        logger.warning("[auctions] failed to record server meta for %s", source_id, exc_info=True)
 
 
 def _plausible(rec: dict) -> bool:
@@ -213,38 +258,93 @@ def _plausible(rec: dict) -> bool:
     return True
 
 
-def _persist_snapshot(envelope: SnapshotEnvelope, snapshot_id_header: Optional[str]) -> dict[str, Any]:
-    """Convert the snapshot's auctions to the shared record schema, store them as
-    one gzipped private object, and signal the rebuild coalescer."""
+def _to_record(a: Auction) -> dict:
+    rec = a.model_dump(exclude_none=True)
+    # Older mod builds don't send the listing duration; it is derivable because
+    # vanilla sets ExpireTotalHours once at creation (Posted + chosen duration).
+    if "InitialDurationHours" not in rec:
+        posted, expire = rec.get("PostedTotalHours"), rec.get("ExpireTotalHours")
+        if posted is not None and expire is not None and expire > posted:
+            rec["InitialDurationHours"] = expire - posted
+    return rec
+
+
+def _merge_into_stored(source_id: str, accepted: List[dict]) -> List[dict]:
+    """Lattice-merge this snapshot into the server's stored cumulative object.
+
+    Raises 503 if the stored object can't be read, so the existing history is
+    never overwritten by a partial snapshot (the mod spools and retries)."""
+    try:
+        existing = auction_merge.iter_json_lines(auction_raw_store.iter_raw_lines(source_id))
+        return auction_merge.merge_events([existing, accepted])
+    except Exception as exc:  # noqa: BLE001 — surface as retryable
+        logger.warning("[auctions] could not read stored %s for merge: %s", source_id, exc)
+        raise HTTPException(status_code=503, detail="auction store temporarily unavailable")
+
+
+MODE_APPEND = "append"
+MODE_FULL = "full"
+_MODES = (MODE_APPEND, MODE_FULL)
+
+
+def _persist_snapshot(
+    envelope: SnapshotEnvelope,
+    snapshot_id_header: Optional[str],
+    mode: str = MODE_APPEND,
+) -> dict[str, Any]:
+    """Convert the snapshot's auctions to the shared record schema and store them
+    in the server's gzipped private object: merged into the existing history
+    (``append``) or replacing it (``full``). Runs in a worker thread; the caller
+    signals the rebuild coalescer when ``stored`` is present in the result."""
+    source_id = _source_id_for(envelope.serverId)
     accepted: List[dict] = []
     states: dict[str, int] = {}
     for a in envelope.auctions:
         states[a.State] = states.get(a.State, 0) + 1
-        rec = a.model_dump(exclude_none=True)
+        rec = _to_record(a)
         if _plausible(rec):
             accepted.append(rec)
 
     logger.info(
-        "[auctions] snapshot serverId=%s snapshotId=%s (header=%s) count=%d accepted=%d states=%s",
+        "[auctions] snapshot serverId=%s snapshotId=%s (header=%s) mode=%s count=%d accepted=%d states=%s",
         envelope.serverId,
         envelope.snapshotId,
         snapshot_id_header or "-",
+        mode,
         len(envelope.auctions),
         len(accepted),
         ", ".join(f"{k}={v}" for k, v in sorted(states.items())) or "(none)",
     )
 
+    # Never store an empty object, even in full mode: an empty snapshot is far
+    # more likely a misconfigured export than an intentional wipe.
     if not accepted:
-        return {"received": len(envelope.auctions), "accepted": 0}
+        return {"received": len(envelope.auctions), "accepted": 0, "mode": mode}
 
-    buf = io.BytesIO()
-    with gzip.GzipFile(fileobj=buf, mode="wb", mtime=0) as gz:
-        for rec in accepted:
-            gz.write((json.dumps(rec, separators=(",", ":")) + "\n").encode("utf-8"))
+    # Serialized against the rebuilds: the stored object is read-modify-written,
+    # and the merge briefly holds the server's whole history in memory.
+    if not REBUILD_MEMORY_LOCK.acquire(timeout=_INGEST_LOCK_TIMEOUT_SECONDS):
+        raise HTTPException(status_code=503, detail="auction rebuild in progress, retry later")
+    try:
+        if mode == MODE_FULL:
+            # Still run through the merge so duplicates collapse and records are
+            # normalized exactly like an appended snapshot.
+            merged = auction_merge.merge_events([accepted])
+        else:
+            merged = _merge_into_stored(source_id, accepted)
+        buf = io.BytesIO()
+        with gzip.GzipFile(fileobj=buf, mode="wb", mtime=0) as gz:
+            for rec in merged:
+                gz.write((json.dumps(rec, separators=(",", ":")) + "\n").encode("utf-8"))
+        auction_raw_store.put_raw(source_id, buf.getvalue())
+        stored = len(merged)
+        del merged, buf
+    finally:
+        REBUILD_MEMORY_LOCK.release()
 
-    source_id = _source_id_for(envelope.serverId)
-    auction_raw_store.put_raw(source_id, buf.getvalue())
-    auction_rebuild.request_rebuild()
+    _record_server(source_id, envelope, stored)
+    dataset = auction_rebuild.dataset_for_source(source_id)
+
     try:
         db.insert_auction_audit(
             action="contribute",
@@ -255,13 +355,33 @@ def _persist_snapshot(envelope: SnapshotEnvelope, snapshot_id_header: Optional[s
         )
     except Exception:  # noqa: BLE001 — audit must never fail ingest
         logger.warning("[auctions] failed to write contribute audit row", exc_info=True)
-    logger.info("[auctions] stored %d record(s) as %s; rebuild requested", len(accepted), source_id)
-    return {"received": len(envelope.auctions), "accepted": len(accepted), "source": source_id}
+    logger.info(
+        "[auctions] %s %d record(s) into %s (%d stored); rebuild of %s requested",
+        "replaced history with" if mode == MODE_FULL else "merged",
+        len(accepted),
+        source_id,
+        stored,
+        dataset,
+    )
+    return {
+        "received": len(envelope.auctions),
+        "accepted": len(accepted),
+        "stored": stored,
+        "mode": mode,
+        "source": source_id,
+        "dataset": dataset,
+        "publicPath": auction_rebuild.public_prefix(dataset) + "/",
+    }
 
 
 @router.post("/contribute-auctions")
 async def receive_auction_snapshot(
     request: Request,
+    mode: str = Query(
+        default=MODE_APPEND,
+        description="append = merge into the stored history (default); "
+        "full = replace the stored history with this snapshot",
+    ),
     x_snapshot_id: Optional[str] = Header(default=None, alias="X-Snapshot-Id"),
     x_timestamp: Optional[str] = Header(default=None, alias="X-Timestamp"),
     x_signature: Optional[str] = Header(default=None, alias="X-Signature"),
@@ -270,10 +390,16 @@ async def receive_auction_snapshot(
 ) -> dict[str, Any]:
     """Receive one auction snapshot from the VsAuctionExport mod.
 
-    On success returns ``200`` with ``{"status": "ok", "received": <n>}``.
-    The snapshot is converted to the shared record schema, stored as one private
-    object per server, and the public rebuild is triggered.
+    On success returns ``200`` with ``{"status": "ok", "received": <n>, ...}``.
+    The snapshot is converted to the shared record schema and, depending on
+    ``?mode=``, merged into (``append``, default) or replaces (``full``) the
+    server's private object; then the public rebuild is triggered.
+    Answers 503 (retryable) when the store is busy or unreadable.
     """
+    mode = (mode or MODE_APPEND).strip().lower()
+    if mode not in _MODES:
+        raise HTTPException(status_code=400, detail=f"invalid mode {mode!r}; expected 'append' or 'full'")
+
     raw_json = await _read_json_body(request, content_encoding)
 
     # Auth is verified against the uncompressed JSON bytes (matches the mod).
@@ -289,6 +415,9 @@ async def receive_auction_snapshot(
     except Exception as exc:  # pydantic ValidationError → 422-style 400
         raise HTTPException(status_code=400, detail=f"schema validation failed: {exc}")
 
-    result = _persist_snapshot(envelope, x_snapshot_id)
+    result = await run_in_threadpool(_persist_snapshot, envelope, x_snapshot_id, mode)
+    if "stored" in result:
+        # asyncio.Event — must be set from the event loop, not the worker thread.
+        auction_rebuild.request_rebuild(result["dataset"])
 
     return {"status": "ok", **result}

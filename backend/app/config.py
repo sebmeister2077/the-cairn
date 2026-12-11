@@ -326,6 +326,11 @@ class Settings:
     AUCTION_PINNED_UPSTREAM_HOST: str = os.environ.get(
         "AUCTION_PINNED_UPSTREAM_HOST", "tops.vintagestory.at"
     )
+    # VsAuctionExport ServerId of the pinned server. Its snapshots join the
+    # primary dataset (seed + VSProxy contributors) published at auction/. Every
+    # other ServerId is an independent economy with its own dataset, published
+    # at auction/servers/<serverId>/. Empty = no mod upload joins the primary.
+    AUCTION_PRIMARY_SERVER_ID: str = os.environ.get("AUCTION_PRIMARY_SERVER_ID", "")
     # Plausibility bound: absolute world coordinate cap (blocks). tops' world is
     # ~1.024M blocks per side; anything well outside is fabricated/garbage.
     AUCTION_MAX_WORLD_COORD: float = float(
