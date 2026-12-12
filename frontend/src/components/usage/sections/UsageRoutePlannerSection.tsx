@@ -27,6 +27,9 @@ const SETTING_LABELS: Record<string, string> = {
   land_penalty: "Land penalty (sailboat)",
   tl_hop_cost: "TL hop cost (sailboat)",
   search_detail: "Search detail (sailboat)",
+  path_mode: "Path mode (sailboat)",
+  dig_cost: "Digging effort (sailboat)",
+  tunnel_height: "Tunnel height (sailboat)",
 };
 
 const SOURCE_LABELS: Record<string, string> = {

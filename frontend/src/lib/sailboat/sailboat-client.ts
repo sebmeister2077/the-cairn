@@ -4,24 +4,37 @@
 
 import SailboatWorkerCtor from "@/workers/sailboat-routing.worker?worker";
 import type {
+    SailboatElevationSource,
+    SailboatProgressPhase,
     SailboatWorkerRequest,
     SailboatWorkerResponse,
 } from "@/workers/sailboat-routing.worker";
 import type {
+    SailboatPathEngine,
     SailboatPoint,
     SailboatRouteOptions,
     SailboatRouteResult,
     SailboatTL,
 } from "@/lib/sailboat/sailboat-routing";
+import type { ElevationRouteOptions } from "@/lib/sailboat/elevation-routing";
 import type { WaterColor } from "@/lib/sailboat/water-mask";
 
 let worker: Worker | null = null;
 let nextRequestId = 1;
 
+export interface SailboatClientProgress {
+    phase: SailboatProgressPhase;
+    visited: number;
+    tilesLoaded: number;
+    tiles: string[];
+    fraction: number;
+    zoom: number;
+}
+
 interface PendingEntry {
     resolve: (r: { result: SailboatRouteResult; elapsedMs: number }) => void;
     reject: (err: Error) => void;
-    onProgress?: (p: { visited: number; tilesLoaded: number; tiles: string[]; fraction: number; zoom: number }) => void;
+    onProgress?: (p: SailboatClientProgress) => void;
 }
 
 const pending = new Map<number, PendingEntry>();
@@ -34,7 +47,7 @@ function getWorker(): Worker {
         const entry = pending.get(msg.requestId);
         if (!entry) return;
         if (msg.kind === "progress") {
-            entry.onProgress?.({ visited: msg.visited, tilesLoaded: msg.tilesLoaded, tiles: msg.tiles, fraction: msg.fraction, zoom: msg.zoom });
+            entry.onProgress?.({ phase: msg.phase, visited: msg.visited, tilesLoaded: msg.tilesLoaded, tiles: msg.tiles, fraction: msg.fraction, zoom: msg.zoom });
             return;
         }
         pending.delete(msg.requestId);
@@ -59,6 +72,8 @@ export function isSailboatWorkerAvailable(): boolean {
 }
 
 export interface ComputeSailboatRouteArgs {
+    /** Defaults to `map` (live WebCartographer tiles). */
+    engine?: SailboatPathEngine;
     proxyBase: string;
     baseUrl: string;
     ext: "png" | "webp";
@@ -68,8 +83,11 @@ export interface ComputeSailboatRouteArgs {
     options?: Partial<SailboatRouteOptions>;
     colors?: WaterColor[];
     tolerance?: number;
+    /** Height raster for the `elevation` engine. */
+    elevation?: SailboatElevationSource;
+    elevationOptions?: Partial<ElevationRouteOptions>;
     signal?: AbortSignal;
-    onProgress?: (p: { visited: number; tilesLoaded: number; tiles: string[]; fraction: number; zoom: number }) => void;
+    onProgress?: (p: SailboatClientProgress) => void;
 }
 
 export function computeSailboatRouteAsync(
@@ -98,6 +116,7 @@ export function computeSailboatRouteAsync(
         );
         const req: SailboatWorkerRequest = {
             requestId,
+            engine: args.engine,
             proxyBase: args.proxyBase,
             baseUrl: args.baseUrl,
             ext: args.ext,
@@ -107,6 +126,8 @@ export function computeSailboatRouteAsync(
             options: args.options,
             colors: args.colors,
             tolerance: args.tolerance,
+            elevation: args.elevation,
+            elevationOptions: args.elevationOptions,
         };
         w.postMessage(req);
     });

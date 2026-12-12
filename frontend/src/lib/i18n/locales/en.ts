@@ -1111,7 +1111,18 @@ export const en = {
         panelAriaLabel: "Sailboat route planner",
         title: "Sailboat route planner",
         description:
-            "Pick a start and a destination on the water; the planner flood-fills navigable water (and boat-friendly translocators) to find a route.",
+            "Pick a start and a destination; the planner finds a boat route over water (using boat-friendly translocators too) and shows where you'd have to dig if land is in the way.",
+        modeLabel: "How should the planner see the world?",
+        mode_elevation: "Terrain height map",
+        mode_elevation_tag: "Fast · default",
+        mode_elevation_desc:
+            "Uses the world-generation height map, so routes are found in about a second. Where land blocks the way it crosses at the lowest point and suggests a canal to dig (or a tunnel at water level through high ground). It does NOT know about lakes, player-dug canals, bridges or anything built since the world was generated, and each cell covers 33–100 blocks — great for planning a new waterway, but double-check in-game.",
+        mode_map: "Live map tiles",
+        mode_map_tag: "Slower · sees player canals",
+        mode_map_desc:
+            "Reads the actual water from the explored map, block by block, so it follows canals and channels players have already dug between lakes and seas. Use this for routes through altered terrain. It loads many map tiles, so long routes can take a while, and it only works where the map has been explored.",
+        modeUnavailable:
+            "The height map can't be loaded here, so the live map tiles are used instead.",
         close: "Close sailboat planner",
         button: "Sailboat",
         buttonTooltip: "Plan a water route for a sailboat",
@@ -1122,6 +1133,8 @@ export const en = {
         pickTo: "Pick destination on map",
         findRoute: "Find water route",
         computing: "Searching water…",
+        computingTerrain: "Searching terrain…",
+        downloadingHeightMap: "Downloading the height map (first search only)…",
         cancel: "Cancel",
         clear: "Clear",
         clearPoint: "Clear point",
@@ -1129,17 +1142,39 @@ export const en = {
         invalidCoords: "Enter coordinates as \"x, z\".",
         waterDistance: "Water distance",
         terrainDistance: "Terrain crossing",
+        canalDistance: "Canal to dig",
+        tunnelDistance: "Tunnel to dig",
+        digVolume: "Blocks to dig (1 wide)",
+        digVolumeValue: "≈ {count}",
+        maxCut: "Highest canal cut",
+        maxCutValue: "+{value} above water",
+        resolution: "Height map detail",
+        resolutionValue: "{value} blocks per cell",
         tlHops: "Boat TL hops",
         blocks: "{count} blocks",
         noFrom: "Set a start point.",
         noTo: "Set a destination.",
         resultFound: "Route found.",
+        resultAllWater: "Open water the whole way — no digging needed (per the height map).",
         terrainNote: "Dotted amber sections cross terrain (land or tunnels).",
+        elevationNote:
+            "Dotted amber = open canal to dig (crossing at the lowest land), dashed violet = tunnel at water level. Suggestions come from world generation only and are approximate: a lake or a player-made canal may already be there, and the exact best spot can be a few dozen blocks off. If this area has been modified by players, re-check with the live map.",
+        checkLiveMap: "Re-check with live map tiles",
+        fallback: {
+            elevation_unavailable:
+                "The height map isn't available, so this route used the live map tiles.",
+            outside_elevation:
+                "A point is outside the height map, so this route used the live map tiles.",
+        },
         failure: {
             no_data_at_start: "That start point is in an unexplored area (no map data).",
             no_data_at_dest: "That destination is in an unexplored area (no map data).",
             unreachable: "No route connects these points within range.",
             search_exhausted: "Destination is too far — no route found within range.",
+        },
+        elevationFailure: {
+            no_data_at_start: "That start point is outside the height map.",
+            no_data_at_dest: "That destination is outside the height map.",
         },
         adminToggle: "Boat TLs",
         adminToggleTooltip:
@@ -1176,6 +1211,25 @@ export const en = {
         maxVisitedValue: "{value}M",
         maxVisitedHelp:
             "Search budget: the most water/land blocks the planner will expand before giving up. Raise it for long or winding routes; lower it to cap runtime and memory.",
+        settingsSummaryElevation: "Dig effort {digCost} · {tunnels}",
+        tunnelsOffShort: "no tunnels",
+        tunnelsOnShort: "tunnels above +{value}",
+        elevationDetail: "Height map detail",
+        detail_fine: "Fine",
+        detail_standard: "Standard",
+        elevationDetailHelp:
+            "Fine = 33 blocks per cell (≈21 MB download, searched in a window around your route — finds narrower straits and isthmuses). Standard = 100 blocks per cell (≈3 MB, whole world). Auto uses Fine when the route fits its window, otherwise Standard. The download happens once per visit.",
+        digCost: "Digging effort",
+        digCostValue: "{value}",
+        digCostHelp:
+            "How many extra blocks of sailing you'd accept to avoid digging one block. At 2, a 100-block canal through land 4 blocks above the water (≈500 blocks dug) counts the same as a ≈1,000-block detour. Raise it to prefer long sea detours; lower it to dig straight through. Either way, land is crossed at its lowest point.",
+        tunnels: "Suggest tunnels",
+        tunnelsHelp:
+            "Instead of cutting an open canal through hills, bore a 3-block-high tunnel at water level. Shown as dashed violet on the map. On by default — without tunnels the planner often takes a long detour around high ground rather than dig a deep trench.",
+        tunnelHeight: "Tunnel when land is higher than",
+        tunnelHeightValue: "+{value} blocks",
+        tunnelHeightHelp:
+            "Land taller than this above the water gets a tunnel instead of an open canal. Lower = more tunnels; higher = more open canals (and longer detours around mountains).",
     },
     routePlanner: {
         panelAriaLabel: "Route planner",

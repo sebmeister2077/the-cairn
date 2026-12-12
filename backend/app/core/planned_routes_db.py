@@ -54,6 +54,10 @@ SETTING_KEYS = (
     "land_penalty",
     "tl_hop_cost",
     "search_detail",
+    # Sailboat engine ('elevation' height map vs 'map' tiles) + elevation knobs.
+    "path_mode",
+    "dig_cost",
+    "tunnel_height",
 )
 
 # Re-exported so callers don't need to import saved_routes_db directly.

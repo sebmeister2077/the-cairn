@@ -64,9 +64,20 @@ export interface SailboatWaypoint {
      *  arriving here is a translocator jump, drawn as a TL link). */
     tl?: boolean;
     /** True when the segment arriving at this waypoint crosses terrain
-     *  (non-water) — drawn as a dotted line to show a land/tunnel crossing. */
+     *  (non-water) — drawn as a dotted line to show a land/tunnel crossing.
+     *  In the elevation planner this marks an open canal to dig. */
     terrain?: boolean;
+    /** Elevation planner only: the segment arriving here is a suggested
+     *  sea-level tunnel through high ground (drawn dashed violet). */
+    tunnel?: boolean;
 }
+
+/** Which engine produced a route. `map` reads water per block from the live
+ *  WebCartographer tiles; `elevation` reads the world-generation height map. */
+export type SailboatPathEngine = "map" | "elevation";
+
+/** Why the elevation planner was requested but the map planner ran instead. */
+export type SailboatEngineFallback = "elevation_unavailable" | "outside_elevation";
 
 export type SailboatRouteFailure =
     | "no_data_at_start"
@@ -89,6 +100,19 @@ export interface SailboatRouteResult {
     /** Pyramid level the route was computed at (1 block/px at WC_MAX_ZOOM,
      *  coarser below). Lets the UI scale the scanned-tile debug overlay. */
     zoom: number;
+    /** Engine that produced this result (absent = `map`). */
+    engine?: SailboatPathEngine;
+    /** Set when the elevation planner was requested but couldn't be used. */
+    fallback?: SailboatEngineFallback;
+    /** Elevation planner: length of suggested tunnels, in blocks. */
+    tunnelBlocks?: number;
+    /** Elevation planner: rough blocks to excavate for a 1-wide canal/tunnel. */
+    digVolume?: number;
+    /** Elevation planner: highest land (blocks above the water surface) an
+     *  open canal has to cut through. */
+    maxCutHeight?: number;
+    /** Elevation planner: blocks per height-map cell the search used. */
+    resolutionBlocks?: number;
 }
 
 /** Loader: resolve a tile's water mask (Uint8, len WC_TILE_SIZE_PX²), or null
@@ -144,7 +168,7 @@ function gzOf(key: number): number {
 }
 
 // ── Minimal binary min-heap keyed by numeric cost ───────────────────────────
-class MinHeap {
+export class MinHeap {
     private cost: number[] = [];
     private node: number[] = [];
 
@@ -210,7 +234,7 @@ class MinHeap {
 
 const SQRT2 = Math.SQRT2;
 // 8-connected neighbour offsets + step cost.
-const NEIGHBORS: Array<[number, number, number]> = [
+export const NEIGHBORS: Array<[number, number, number]> = [
     [1, 0, 1],
     [-1, 0, 1],
     [0, 1, 1],
@@ -227,6 +251,67 @@ function octile(ax: number, az: number, bx: number, bz: number): number {
     const dx = Math.abs(ax - bx);
     const dz = Math.abs(az - bz);
     return dx < dz ? SQRT2 * dx + (dz - dx) : SQRT2 * dz + (dx - dz);
+}
+
+/**
+ * Admissible (and consistent) A* heuristic toward grid cell (tgx, tgz) that
+ * can "see through" boat-TL shortcuts. `epX/epZ` hold TL endpoints in pairs
+ * (2i, 2i+1 = the two ends of one TL). Octile distance × `unit` is the
+ * cheapest possible all-water cost; a TL teleports for a flat `tlHopCost`, so
+ * a tiny Dijkstra over the abstract graph {endpoints + target} gives each
+ * endpoint's optimistic cost to the target, and h takes the cheaper of the
+ * direct bound or "go to an endpoint, then use its best".
+ */
+export function makeTlAwareHeuristic(
+    epX: ReadonlyArray<number>,
+    epZ: ReadonlyArray<number>,
+    tlHopCost: number,
+    tgx: number,
+    tgz: number,
+    unit = 1,
+): (gx: number, gz: number) => number {
+    const K = epX.length; // 2 × number of boat-TLs
+    const bestFromEndpoint = new Array<number>(K).fill(Infinity);
+    if (K > 0) {
+        const TGT = K;
+        const adist = new Array<number>(K + 1).fill(Infinity);
+        const adone = new Array<boolean>(K + 1).fill(false);
+        adist[TGT] = 0;
+        const ax = (i: number) => (i === TGT ? tgx : epX[i]);
+        const az = (i: number) => (i === TGT ? tgz : epZ[i]);
+        for (let iter = 0; iter <= K; iter++) {
+            let u = -1;
+            let ud = Infinity;
+            for (let i = 0; i <= K; i++) {
+                if (!adone[i] && adist[i] < ud) {
+                    ud = adist[i];
+                    u = i;
+                }
+            }
+            if (u < 0) break;
+            adone[u] = true;
+            const ux = ax(u);
+            const uz = az(u);
+            for (let v = 0; v <= K; v++) {
+                if (v === u) continue;
+                let w = octile(ux, uz, ax(v), az(v)) * unit;
+                if (u < K && v < K && (u >> 1) === (v >> 1) && (u ^ v) === 1) {
+                    if (tlHopCost < w) w = tlHopCost;
+                }
+                const nd = adist[u] + w;
+                if (nd < adist[v]) adist[v] = nd;
+            }
+        }
+        for (let i = 0; i < K; i++) bestFromEndpoint[i] = adist[i];
+    }
+    return (gx: number, gz: number): number => {
+        let h = octile(gx, gz, tgx, tgz) * unit;
+        for (let i = 0; i < K; i++) {
+            const c = octile(gx, gz, epX[i], epZ[i]) * unit + bestFromEndpoint[i];
+            if (c < h) h = c;
+        }
+        return h;
+    };
 }
 
 /**
@@ -350,62 +435,16 @@ export async function findSailboatRoute(
     }
 
     const tlHopCost = options.tlHopCost;
-    const K = epX.length; // 2 × number of boat-TLs
     const landPenalty = Math.max(1, options.landPenalty);
 
     // ── A* heuristic (per target) ────────────────────────────────────────────
     // Octile distance is the exact minimum cost of an all-water 8-connected
     // path (water = ×1), so it's an admissible lower bound on the true cost
-    // (terrain only ever costs more). With boat-TLs the straight-line bound
-    // could overestimate (a TL teleports for a flat cost), so we precompute,
-    // over a tiny abstract graph (TL endpoints + target), the cheapest
-    // optimistic cost from each endpoint to the target and let the heuristic
-    // route "through" a TL when that's cheaper. This keeps h a true lower
-    // bound for any number of TL hops. We build one heuristic toward the
+    // (terrain only ever costs more); `makeTlAwareHeuristic` additionally lets
+    // it route "through" a boat-TL. We build one heuristic toward the
     // destination (forward search) and one toward the start (backward search).
-    function makeHeuristic(tgx: number, tgz: number): (gx: number, gz: number) => number {
-        const bestFromEndpoint = new Array<number>(K).fill(Infinity);
-        if (K > 0) {
-            const TGT = K;
-            const adist = new Array<number>(K + 1).fill(Infinity);
-            const adone = new Array<boolean>(K + 1).fill(false);
-            adist[TGT] = 0;
-            const ax = (i: number) => (i === TGT ? tgx : epX[i]);
-            const az = (i: number) => (i === TGT ? tgz : epZ[i]);
-            for (let iter = 0; iter <= K; iter++) {
-                let u = -1;
-                let ud = Infinity;
-                for (let i = 0; i <= K; i++) {
-                    if (!adone[i] && adist[i] < ud) {
-                        ud = adist[i];
-                        u = i;
-                    }
-                }
-                if (u < 0) break;
-                adone[u] = true;
-                const ux = ax(u);
-                const uz = az(u);
-                for (let v = 0; v <= K; v++) {
-                    if (v === u) continue;
-                    let w = octile(ux, uz, ax(v), az(v));
-                    if (u < K && v < K && (u >> 1) === (v >> 1) && (u ^ v) === 1) {
-                        if (tlHopCost < w) w = tlHopCost;
-                    }
-                    const nd = adist[u] + w;
-                    if (nd < adist[v]) adist[v] = nd;
-                }
-            }
-            for (let i = 0; i < K; i++) bestFromEndpoint[i] = adist[i];
-        }
-        return (gx: number, gz: number): number => {
-            let h = octile(gx, gz, tgx, tgz);
-            for (let i = 0; i < K; i++) {
-                const c = octile(gx, gz, epX[i], epZ[i]) + bestFromEndpoint[i];
-                if (c < h) h = c;
-            }
-            return h;
-        };
-    }
+    const makeHeuristic = (tgx: number, tgz: number) =>
+        makeTlAwareHeuristic(epX, epZ, tlHopCost, tgx, tgz);
 
     const hToDest = makeHeuristic(dgx, dgz);
     const hToStart = makeHeuristic(sgx, sgz);

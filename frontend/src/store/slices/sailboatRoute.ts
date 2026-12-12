@@ -9,8 +9,11 @@ import { createSlice, type PayloadAction } from "@reduxjs/toolkit";
 import type { EndpointPick } from "./routePlanner";
 import {
     DEFAULT_SAILBOAT_OPTIONS,
+    type SailboatPathEngine,
     type SailboatRouteResult,
 } from "@/lib/sailboat/sailboat-routing";
+import { DEFAULT_ELEVATION_OPTIONS } from "@/lib/sailboat/elevation-routing";
+import type { SailboatProgressPhase } from "@/workers/sailboat-routing.worker";
 
 /** Which slot a map-click writes into while the sailboat planner is open. */
 export type SailboatPickMode = null | "from" | "to";
@@ -19,6 +22,12 @@ export type SailboatPickMode = null | "from" | "to";
  *  open-water crossings (far fewer tiles/nodes) and the finest for short
  *  routes; the explicit levels force a fixed detail. */
 export type SailboatSearchDetail = "auto" | "high" | "medium" | "low";
+
+/** Height-map resolution for the elevation planner. `fine` = 33 blocks/cell
+ *  (~21 MB download, windowed around the route), `standard` = 100
+ *  blocks/cell (~3 MB, whole world). `auto` uses fine when the route's search
+ *  window fits, else standard. */
+export type SailboatElevationDetail = "auto" | "fine" | "standard";
 
 export interface SailboatRouteState {
     isOpen: boolean;
@@ -31,8 +40,13 @@ export interface SailboatRouteState {
     /** Estimated completion in [0, 1] streamed while computing — drives the
      *  progress bar. 1 once the result lands. */
     progressFraction: number;
+    /** What the worker is doing (downloading the height map vs searching). */
+    progressPhase: SailboatProgressPhase;
     error: string | null;
     pickMode: SailboatPickMode;
+    /** Which engine to plan with. `elevation` (default) uses the world-gen
+     *  height map; `map` reads live map tiles (sees player-made canals). */
+    pathMode: SailboatPathEngine;
     /** Admin-only: when true, clicking a TL on the map toggles its
      *  boat-friendly state (instead of normal TL selection). */
     boatTLEditMode: boolean;
@@ -60,6 +74,16 @@ export interface SailboatRouteState {
     maxVisited: number;
     /** Search resolution preference (see {@link SailboatSearchDetail}). */
     searchDetail: SailboatSearchDetail;
+    /** Elevation planner: height-map resolution preference. */
+    elevationDetail: SailboatElevationDetail;
+    /** Elevation planner: block-equivalents of sailing worth avoiding one
+     *  dug block. Higher = longer detours to avoid digging. */
+    digCost: number;
+    /** Elevation planner: suggest sea-level tunnels through high ground. */
+    tunnels: boolean;
+    /** Elevation planner: blocks above the water surface where a tunnel
+     *  replaces an open canal. */
+    tunnelHeight: number;
 }
 
 export const initialSailboatRouteState: SailboatRouteState = {
@@ -70,8 +94,10 @@ export const initialSailboatRouteState: SailboatRouteState = {
     isComputing: false,
     progressVisited: 0,
     progressFraction: 0,
+    progressPhase: "search",
     error: null,
     pickMode: null,
+    pathMode: "elevation",
     boatTLEditMode: false,
     debugTiles: false,
     scannedTiles: [],
@@ -81,6 +107,10 @@ export const initialSailboatRouteState: SailboatRouteState = {
     maxTiles: DEFAULT_SAILBOAT_OPTIONS.maxTiles,
     maxVisited: DEFAULT_SAILBOAT_OPTIONS.maxVisited,
     searchDetail: "auto",
+    elevationDetail: "auto",
+    digCost: DEFAULT_ELEVATION_OPTIONS.digCost,
+    tunnels: DEFAULT_ELEVATION_OPTIONS.tunnels,
+    tunnelHeight: DEFAULT_ELEVATION_OPTIONS.tunnelHeight,
 };
 
 export const sailboatRouteSlice = createSlice({
@@ -118,13 +148,18 @@ export const sailboatRouteSlice = createSlice({
                 state.error = null;
                 state.progressVisited = 0;
                 state.progressFraction = 0;
+                state.progressPhase = "search";
                 state.scannedTiles = [];
             }
         },
-        setProgress(state, action: PayloadAction<{ visited: number; fraction: number; zoom: number }>) {
+        setProgress(
+            state,
+            action: PayloadAction<{ visited: number; fraction: number; zoom: number; phase?: SailboatProgressPhase }>,
+        ) {
             state.progressVisited = action.payload.visited;
             state.progressFraction = action.payload.fraction;
             state.scannedTilesZoom = action.payload.zoom;
+            state.progressPhase = action.payload.phase ?? "search";
         },
         setScannedTiles(state, action: PayloadAction<string[]>) {
             state.scannedTiles = action.payload;
@@ -176,6 +211,32 @@ export const sailboatRouteSlice = createSlice({
             state.route = null;
             state.error = null;
         },
+        setPathMode(state, action: PayloadAction<SailboatPathEngine>) {
+            state.pathMode = action.payload;
+            state.route = null;
+            state.error = null;
+            state.scannedTiles = [];
+        },
+        setElevationDetail(state, action: PayloadAction<SailboatElevationDetail>) {
+            state.elevationDetail = action.payload;
+            state.route = null;
+            state.error = null;
+        },
+        setDigCost(state, action: PayloadAction<number>) {
+            state.digCost = Math.max(0.1, Math.min(20, action.payload));
+            state.route = null;
+            state.error = null;
+        },
+        setTunnels(state, action: PayloadAction<boolean>) {
+            state.tunnels = action.payload;
+            state.route = null;
+            state.error = null;
+        },
+        setTunnelHeight(state, action: PayloadAction<number>) {
+            state.tunnelHeight = Math.max(3, Math.min(100, Math.round(action.payload)));
+            state.route = null;
+            state.error = null;
+        },
         clearSailboatRoute(state) {
             state.from = null;
             state.to = null;
@@ -208,5 +269,10 @@ export const {
     setMaxTiles: setSailboatMaxTiles,
     setMaxVisited: setSailboatMaxVisited,
     setSearchDetail: setSailboatSearchDetail,
+    setPathMode: setSailboatPathMode,
+    setElevationDetail: setSailboatElevationDetail,
+    setDigCost: setSailboatDigCost,
+    setTunnels: setSailboatTunnels,
+    setTunnelHeight: setSailboatTunnelHeight,
     clearSailboatRoute,
 } = sailboatRouteSlice.actions;

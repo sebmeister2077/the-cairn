@@ -221,10 +221,12 @@ interface WebCartographerMapViewerProps {
   /**
    * Optional sailboat route polyline (ordered world-space waypoints). Water
    * legs draw as a solid blue path; `terrain`-flagged legs (land / tunnel
-   * crossings) draw dotted. Independent of `routeOverlay` so the walking
+   * crossings, or canals to dig in the elevation planner) draw dotted amber;
+   * `tunnel`-flagged legs (elevation planner) draw dashed violet.
+   * Independent of `routeOverlay` so the walking
    * planner and the sailboat planner can show their routes at the same time.
    */
-  waterRoutePoints?: Array<{ x: number; z: number; terrain?: boolean; tl?: boolean }> | null;
+  waterRoutePoints?: Array<{ x: number; z: number; terrain?: boolean; tl?: boolean; tunnel?: boolean }> | null;
   /** Start / destination pins for the sailboat planner (world space). */
   waterRouteFrom?: { x: number; z: number } | null;
   waterRouteTo?: { x: number; z: number } | null;
@@ -916,11 +918,11 @@ export function WebCartographerMapViewer({
 
   const projectedWaterRoute = useMemo(() => {
     if (!waterRoutePoints || waterRoutePoints.length < 2) return null;
-    const out: Array<{ x: number; y: number; terrain?: boolean; tl?: boolean }> = [];
+    const out: Array<{ x: number; y: number; terrain?: boolean; tl?: boolean; tunnel?: boolean }> = [];
     for (const p of waterRoutePoints) {
       const s = projectWorld(p.x, p.z);
       if (!Number.isFinite(s.x) || !Number.isFinite(s.y)) continue;
-      out.push({ x: s.x, y: s.y, terrain: p.terrain, tl: p.tl });
+      out.push({ x: s.x, y: s.y, terrain: p.terrain, tl: p.tl, tunnel: p.tunnel });
     }
     return out.length >= 2 ? out : null;
   }, [waterRoutePoints, projectWorld]);
@@ -1872,7 +1874,7 @@ export function WebCartographerMapViewer({
       octx.beginPath();
       for (let i = 1; i < projectedWaterRoute.length; i++) {
         const seg = projectedWaterRoute[i];
-        if (seg.terrain || seg.tl) continue;
+        if (seg.terrain || seg.tl || seg.tunnel) continue;
         const a = projectedWaterRoute[i - 1];
         octx.moveTo(a.x, a.y);
         octx.lineTo(seg.x, seg.y);
@@ -1894,6 +1896,20 @@ export function WebCartographerMapViewer({
       octx.setLineDash([3, 4]);
       octx.lineWidth = 2.5;
       octx.strokeStyle = "rgba(217, 119, 6, 0.95)"; // amber-600
+      octx.stroke();
+
+      // Dashed violet for suggested tunnels (elevation planner).
+      octx.beginPath();
+      for (let i = 1; i < projectedWaterRoute.length; i++) {
+        const seg = projectedWaterRoute[i];
+        if (!seg.tunnel) continue;
+        const a = projectedWaterRoute[i - 1];
+        octx.moveTo(a.x, a.y);
+        octx.lineTo(seg.x, seg.y);
+      }
+      octx.setLineDash([10, 4]);
+      octx.lineWidth = 3;
+      octx.strokeStyle = "rgba(139, 92, 246, 0.95)"; // violet-500
       octx.stroke();
 
       // Dashed green for boat-TL hops.

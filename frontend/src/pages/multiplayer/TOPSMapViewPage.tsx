@@ -1061,7 +1061,7 @@ export function TOPSMapViewPage() {
   }, [boatFriendlyIdSet, translocatorSegments]);
 
   // The computed route as a world-space polyline for the overlay (carrying
-  // terrain/TL flags so land crossings render dotted).
+  // terrain/tunnel/TL flags so land crossings render dotted/dashed).
   const waterRoutePoints = useMemo(() => {
     if (!sailboatRouteResult?.found || sailboatRouteResult.waypoints.length < 2) return null;
     return sailboatRouteResult.waypoints.map((w) => ({
@@ -1069,6 +1069,7 @@ export function TOPSMapViewPage() {
       z: w.z,
       terrain: w.terrain,
       tl: w.tl,
+      tunnel: w.tunnel,
     }));
   }, [sailboatRouteResult]);
 
