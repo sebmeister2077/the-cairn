@@ -1,4 +1,4 @@
-# Browser fingerprinting + central HTTP config (extract-VS-waypoints)
+# Browser fingerprinting + central HTTP config (the-cairn)
 
 > This is the original approved plan, retained for reference. It describes
 > intended work, not a verified account of the current implementation.
@@ -127,4 +127,4 @@ accuracy first.
   enforcement manual.
 - Cross-origin API in prod (`VITE_API_BASE`): CORS already has `allow_headers=["*"]`. Verify the
   preflight works on the deployed backend.
-- Unrelated repo (`extract-VS-waypoints`), not the current workspace repo (`vintagestory-midm`).
+- Unrelated repo (`the-cairn`, formerly `extract-VS-waypoints`), not the current workspace repo (`vintagestory-midm`).

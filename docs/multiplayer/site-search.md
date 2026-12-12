@@ -4,7 +4,7 @@
 > implementation; see [As built](#as-built) at the end for where the shipped code differs from
 > the plan, and for the deployment checklist.
 
-Repo: `extract-VS-waypoints` (frontend) + `vintagestory-temporalstability-exporter` (new export).
+Repo: `the-cairn` (frontend) + `vintagestory-temporalstability-exporter` (new export).
 
 ## Problem
 Users can view World-data overlays one at a time, but can't ask "where is a spot that is

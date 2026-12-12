@@ -104,7 +104,8 @@ before shipping it to the browser.
 | `scan.mode` | `"noise"` \| `"fast"` \| `"exact"` | How the data was produced (see 2.4). |
 | `scan.center`, `scan.radiusBlocks` | | The scanned area is the square `center ± radius` (absolute blocks), rounded out to whole chunks (32 blocks). |
 | `scan.complete` | bool | `false` means a partial export (`/rapids export` during a scan). The covered area then grows outward from the center region by region. |
-| `scan.columnsScanned` / `totalColumns` | int | Progress in chunk columns of 32×32 blocks. |
+| `scan.columnsScanned` / `totalColumns` | int | Progress in chunk columns of 32×32 blocks, for the whole area (including earlier scans this one extends). |
+| `scan.extendedFrom` | array of `{ center: {x,z}, radiusBlocks }` | Squares finished by earlier scans that this export extends (`/rapids extend`, mod ≥ 0.4.0). Their rapids are included. Empty for a single scan. |
 | `scan.failedColumns` | int | Chunk columns that couldn't be analysed, so rapids may be missing there. 0 in the real run. |
 | `scan.minLikelihood` | float | `0` for the full export. For filtered exports, the threshold used. |
 | `scan.replay` | object | Diagnostic counters (see 2.5). Not needed for display. |

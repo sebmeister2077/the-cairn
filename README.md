@@ -1,5 +1,11 @@
 # The Cairn
 
+> **Naming:** this repo was formerly called **`extract-VS-waypoints`**. Older docs, comments and
+> other repos may still use that name; it means this repo (local clone
+> `C:\Users\Sebas\source\repos\the-cairn`). The deployed backend hostnames
+> (`extract-vs-waypoints-production.up.railway.app`, `extract-vs-waypoints.onrender.com`) keep the
+> old name. Don't rename them in client configs.
+
 **The Cairn** is a full-stack web toolkit for the sandbox survival game
 [Vintage Story](https://www.vintagestory.at/). It bundles a community webmap
 viewer, waypoint/save-file utilities, a player-driven map-feature database, a
