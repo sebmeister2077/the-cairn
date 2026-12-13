@@ -49,7 +49,7 @@ const KNOWN_ROUTES: string[] = [
     "/audit/auction-house",
     "/audit/backups",
     "/public/road-workers",
-    "/tools",
+    "/tools/tunnel-previewer",
     "/tools/waypoints",
     "/tools/charcoal-calculator",
     "/tools/rapids-calculator",

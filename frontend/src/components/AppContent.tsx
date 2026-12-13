@@ -156,7 +156,7 @@ const NavigationRoutes = {
     ContributeTraders: "/multiplayer/contribute-traders",
   },
   Tools: {
-    TunnelPreviewer: "/tools",
+    TunnelPreviewer: "/tools/tunnel-previewer",
     WaypointMacro: "/tools/waypoints",
     AlloyCalculator: "/tools/alloy-calculator",
     CharcoalCalculator: "/tools/charcoal-calculator",
@@ -317,7 +317,7 @@ const subTabs: Subtabs = {
     { value: "/market/map", labelKey: "app.nav.subtabs.marketMap" },
   ],
   "/tools": [
-    { value: "/tools", labelKey: "app.nav.subtabs.tunnelPreviewer" },
+    { value: "/tools/tunnel-previewer", labelKey: "app.nav.subtabs.tunnelPreviewer" },
     { value: "/tools/waypoints", labelKey: "app.nav.subtabs.waypointMacro" },
     { value: "/tools/alloy-calculator", labelKey: "app.nav.subtabs.alloyCalculator" },
     { value: "/tools/charcoal-calculator", labelKey: "app.nav.subtabs.charcoalCalculator" },
@@ -1319,7 +1319,7 @@ export function AppContent() {
             }
           />
           <Route
-            path="/tools"
+            path="/tools/tunnel-previewer"
             element={
               <ErrorBoundary title="Tools failed" resetKeys={[location.pathname]}>
                 <ToolsTunnelPage />
