@@ -14,7 +14,7 @@ Source export (untracked, **must not be committed as-is**):
 
 | File | Size | Use |
 |---|---|---|
-| `rapids_latest.json` (= `rapids_20261126_235310.json`) | 13.7 MB | Converted to a compact file (see A1). |
+| `rapids_latest.json` (= `rapids_20261213_061334.json`) | 13.7 MB | Converted to a compact file (see A1). |
 | `heightmap_20261127_005609/*.png` | 88 MB | Re-encoded to WebP (see B1). |
 | `heightmap_20261127_005609/*.raw.png` | 29 MB | Downsampled (see B1). |
 | `heightmap_20261127_005609/*.world.json` | 1 KB | Georef. |

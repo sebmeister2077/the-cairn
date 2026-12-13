@@ -47,7 +47,7 @@ let cached: Promise<GeneratedRapidsData> | null = null;
 
 export function loadGeneratedRapids(): Promise<GeneratedRapidsData> {
     if (!cached) {
-        cached = import("@/assets/GeneratedRapids/rapids_20261126_235310/rapids.compact.json")
+        cached = import("@/assets/GeneratedRapids/rapids_20261213_061334/rapids.compact.json")
             .then((mod) => {
                 const file = mod.default as unknown as CompactFile;
                 const outflowNames = file.outflow ?? DEFAULT_OUTFLOW;
