@@ -45,16 +45,16 @@ export function PagesSection(props: UsageSectionProps) {
           from: props.from,
           to: props.to,
           granularity: props.granularity,
-          limit: 20,
+          limit: 500,
           path: selectedPath ?? undefined,
         },
         signal,
       ),
   });
 
-  // Client-side filter + sort over the top-N response. Cheap (≤20 rows)
-  // and keeps the backend cache hot since the request shape doesn't
-  // depend on these knobs.
+  // Client-side filter + sort over every route in the window. Cheap (route
+  // templates are bounded-cardinality) and keeps the backend cache hot since
+  // the request shape doesn't depend on these knobs.
   const visibleRows = useMemo(() => {
     const top = q.data?.top ?? [];
     const needle = query.trim().toLowerCase();

@@ -43,6 +43,9 @@ _DEFAULT_WINDOW_DAYS = 30
 _VALID_GRANULARITIES = {"hour", "day", "week"}
 _CACHE_TTL_SECONDS = 60.0
 _TOP_N_CAP = 50
+# Route templates are bounded-cardinality (see frontend pageTracking.ts), so
+# the Pages tab can afford to return every route rather than a top-N slice.
+_PAGES_TOP_N_CAP = 500
 
 
 def _parse_iso(value: Optional[str]) -> Optional[datetime]:
@@ -970,7 +973,7 @@ async def usage_pages(
     frm: Optional[str] = Query(None, alias="from"),
     to: Optional[str] = Query(None),
     granularity: str = Query("day"),
-    limit: int = Query(20, ge=1, le=_TOP_N_CAP),
+    limit: int = Query(20, ge=1, le=_PAGES_TOP_N_CAP),
     path: Optional[str] = Query(None, max_length=128),
 ) -> dict:
     """Return top routes by ``page.view`` event count plus a bucketed
