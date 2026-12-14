@@ -33,8 +33,15 @@ import {
   guideTargetForStep,
   hasSeenTLGroupingsGuide,
   markTLGroupingsGuideSeen,
+  TL_GROUPINGS_GUIDE_ID,
+  TL_GROUPINGS_GUIDE_STEPS,
   type TLGroupingsGuideTarget,
 } from "@/lib/routing/tl-groupings-guide";
+import {
+  recordGroupingFileEvent,
+  recordGuideClosed,
+  recordGuideShown,
+} from "@/lib/helpers/feature-analytics";
 import { countPendingUpdates, useGroupingSubscriptions } from "@/hooks/useGroupingLibrary";
 import { useAppDispatch, useAppSelector } from "@/store/hooks";
 import { consumeDialogStateSnapshot } from "@/store/slices/topsMapPreview";
@@ -149,17 +156,38 @@ export function TLGroupingsDrawer({
   // First-open guide, remembered per account. Re-evaluated whenever the drawer
   // opens, storage consent is granted inside it, or the account changes.
   const [guideStep, setGuideStep] = useState<number | null>(null);
+  const [guideAutoStarts, setGuideAutoStarts] = useState(0);
   const guideCheckKey = open && storageConsented ? apiKey : null;
   const [prevGuideCheckKey, setPrevGuideCheckKey] = useState<string | null>(null);
   if (guideCheckKey !== prevGuideCheckKey) {
     setPrevGuideCheckKey(guideCheckKey);
-    if (guideCheckKey !== null && !hasSeenTLGroupingsGuide(guideCheckKey)) setGuideStep(0);
+    if (guideCheckKey !== null && !hasSeenTLGroupingsGuide(guideCheckKey)) {
+      setGuideStep(0);
+      setGuideAutoStarts((n) => n + 1);
+    }
   }
+  // The auto-start is decided during render, so its telemetry fires here.
+  useEffect(() => {
+    if (guideAutoStarts > 0) recordGuideShown(TL_GROUPINGS_GUIDE_ID, "auto");
+  }, [guideAutoStarts]);
   const guideTarget = guideTargetForStep(guideStep);
   const highlightIf = (target: TLGroupingsGuideTarget) =>
     guideTarget === target ? GUIDE_HIGHLIGHT_CLASS : undefined;
 
-  function closeGuide() {
+  function openGuide() {
+    setGuideStep(0);
+    recordGuideShown(TL_GROUPINGS_GUIDE_ID, "manual");
+  }
+
+  function closeGuide(reason: "skipped" | "completed") {
+    if (guideStep !== null) {
+      recordGuideClosed(
+        TL_GROUPINGS_GUIDE_ID,
+        reason,
+        guideStep + 1,
+        TL_GROUPINGS_GUIDE_STEPS.length,
+      );
+    }
     setGuideStep(null);
     markTLGroupingsGuideSeen(apiKey);
   }
@@ -201,6 +229,7 @@ export function TLGroupingsDrawer({
     a.download = `tops-tl-groupings-${date}.json`;
     a.click();
     setTimeout(() => URL.revokeObjectURL(url), 1000);
+    recordGroupingFileEvent({ action: "export", count: groupings.length });
   }
 
   function handleImportClick() {
@@ -215,6 +244,7 @@ export function TLGroupingsDrawer({
     const parsed = parseImport(text);
     if (!parsed) {
       setImportError(t("topsMap.groupingsDrawer.invalidImport"));
+      recordGroupingFileEvent({ action: "import_invalid" });
       return;
     }
     setImportError(null);
@@ -225,7 +255,12 @@ export function TLGroupingsDrawer({
     if (!pendingImport) return;
     const result = importJSON(pendingImport, mode);
     setPendingImport(null);
-    if (!result.ok) setImportError(t("topsMap.groupingsDrawer.invalidImport"));
+    if (!result.ok) {
+      setImportError(t("topsMap.groupingsDrawer.invalidImport"));
+      recordGroupingFileEvent({ action: "import_invalid" });
+      return;
+    }
+    recordGroupingFileEvent({ action: "import", mode, count: result.count });
   }
 
   return (
@@ -241,7 +276,7 @@ export function TLGroupingsDrawer({
                   variant="ghost"
                   size="icon-xs"
                   className="text-muted-foreground"
-                  onClick={() => setGuideStep(0)}
+                  onClick={openGuide}
                   title={t("topsMap.groupingsDrawer.guide.open")}
                   aria-label={t("topsMap.groupingsDrawer.guide.open")}
                 >

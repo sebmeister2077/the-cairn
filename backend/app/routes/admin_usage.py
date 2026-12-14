@@ -1395,6 +1395,243 @@ async def usage_promo(
 
 
 # ---------------------------------------------------------------------------
+# /guides — onboarding-guide funnel (generic across guides).
+#
+# Sourced from ``guide.*`` rows (category ``guide``) recorded by
+# ``usage_ingest.record_guide_event``. "Visitors" are approximated as distinct
+# COALESCE(api key, browser fingerprint, IP hash).
+# ---------------------------------------------------------------------------
+
+_VISITOR_SQL = "COALESCE(actor_api_key_id, fp_hash, ip_hash)"
+
+
+@router.get("/guides")
+async def usage_guides(
+    _: str = Depends(require_admin),
+    frm: Optional[str] = Query(None, alias="from"),
+    to: Optional[str] = Query(None),
+    granularity: str = Query("day"),
+    guide_id: Optional[str] = Query(None, max_length=48),
+) -> dict:
+    """Per-guide shown/completed/skipped counts, where people skip, and a
+    timeline. ``skip_steps`` and ``timeline`` are scoped to ``guide_id`` when
+    given; ``by_guide`` always lists every guide seen in the window."""
+    _ensure_db()
+    start, end = _resolve_window(frm, to)
+    gran = _resolve_granularity(granularity)
+    cache_key = ("guides", _iso(start), _iso(end), gran, guide_id or "")
+    cached = _cache_get(cache_key)
+    if cached is not None:
+        return cached
+
+    scope_sql = "category = 'guide' AND created_at >= %s AND created_at < %s"
+    scope_params: List[Any] = [start, end]
+    if guide_id:
+        scope_sql += " AND metadata->>'guide_id' = %s"
+        scope_params.append(guide_id)
+
+    by_guide: List[Dict[str, Any]] = []
+    skip_steps: List[Dict[str, Any]] = []
+    timeline: List[Dict[str, Any]] = []
+
+    with db.get_conn() as conn:
+        with conn.cursor(cursor_factory=psycopg2.extras.RealDictCursor) as cur:
+            cur.execute(
+                f"""SELECT metadata->>'guide_id' AS guide_id,
+                          COUNT(*) FILTER (WHERE event_type = 'guide.shown')::int AS shown,
+                          COUNT(*) FILTER (WHERE event_type = 'guide.shown'
+                                           AND metadata->>'trigger' = 'auto')::int AS shown_auto,
+                          COUNT(*) FILTER (WHERE event_type = 'guide.shown'
+                                           AND metadata->>'trigger' = 'manual')::int AS shown_manual,
+                          COUNT(*) FILTER (WHERE event_type = 'guide.completed')::int AS completed,
+                          COUNT(*) FILTER (WHERE event_type = 'guide.skipped')::int AS skipped,
+                          COUNT(DISTINCT {_VISITOR_SQL})
+                              FILTER (WHERE event_type = 'guide.shown')::int AS visitors_shown,
+                          COUNT(DISTINCT {_VISITOR_SQL})
+                              FILTER (WHERE event_type = 'guide.completed')::int AS visitors_completed,
+                          COUNT(DISTINCT {_VISITOR_SQL})
+                              FILTER (WHERE event_type = 'guide.skipped')::int AS visitors_skipped
+                     FROM usage_events
+                    WHERE category = 'guide'
+                      AND created_at >= %s AND created_at < %s
+                      AND metadata ? 'guide_id'
+                 GROUP BY 1
+                 ORDER BY 1""",
+                [start, end],
+            )
+            by_guide = [dict(r) for r in cur.fetchall()]
+
+            cur.execute(
+                f"""SELECT (metadata->>'step')::int AS step, COUNT(*)::int AS count
+                     FROM usage_events
+                    WHERE {scope_sql}
+                      AND event_type = 'guide.skipped'
+                      AND metadata ? 'step'
+                 GROUP BY 1
+                 ORDER BY 1""",
+                scope_params,
+            )
+            skip_steps = [{"step": int(r["step"]), "count": int(r["count"])} for r in cur.fetchall()]
+
+            cur.execute(
+                f"""SELECT date_trunc(%s, created_at) AS bucket,
+                          event_type,
+                          COUNT(*)::int AS count
+                     FROM usage_events
+                    WHERE {scope_sql}
+                 GROUP BY 1, 2
+                 ORDER BY 1""",
+                [gran, *scope_params],
+            )
+            for r in cur.fetchall():
+                timeline.append(
+                    {
+                        "bucket": _iso(r["bucket"]),
+                        "series": r["event_type"].split(".", 1)[-1],
+                        "count": int(r["count"]),
+                    }
+                )
+
+    payload = {
+        "from": _iso(start),
+        "to": _iso(end),
+        "granularity": gran,
+        "selected_guide_id": guide_id,
+        "by_guide": by_guide,
+        "skip_steps": skip_steps,
+        "timeline": timeline,
+    }
+    _cache_put(cache_key, payload)
+    return payload
+
+
+# ---------------------------------------------------------------------------
+# /groupings — TL groupings file import/export usage.
+#
+# Sourced from ``grouping.*`` rows (category ``grouping``) recorded by
+# ``usage_ingest.record_grouping_event``.
+# ---------------------------------------------------------------------------
+
+
+@router.get("/groupings")
+async def usage_groupings(
+    _: str = Depends(require_admin),
+    frm: Optional[str] = Query(None, alias="from"),
+    to: Optional[str] = Query(None),
+    granularity: str = Query("day"),
+    recent_limit: int = Query(50, ge=1, le=200),
+) -> dict:
+    """Import/export counters, a timeline, and a recent-events feed."""
+    _ensure_db()
+    start, end = _resolve_window(frm, to)
+    gran = _resolve_granularity(granularity)
+    cache_key = ("groupings", _iso(start), _iso(end), gran, int(recent_limit))
+    cached = _cache_get(cache_key)
+    if cached is not None:
+        return cached
+
+    summary: Dict[str, Dict[str, int]] = {
+        a: {"count": 0, "visitors": 0, "groupings": 0}
+        for a in ("export", "import", "import_invalid")
+    }
+    import_modes = {"merge": 0, "replace": 0}
+    timeline: List[Dict[str, Any]] = []
+    recent: List[Dict[str, Any]] = []
+
+    with db.get_conn() as conn:
+        with conn.cursor(cursor_factory=psycopg2.extras.RealDictCursor) as cur:
+            cur.execute(
+                f"""SELECT event_type,
+                          COUNT(*)::int AS count,
+                          COUNT(DISTINCT {_VISITOR_SQL})::int AS visitors,
+                          COALESCE(SUM((metadata->>'count')::int)
+                              FILTER (WHERE metadata ? 'count'), 0)::int AS groupings
+                     FROM usage_events
+                    WHERE category = 'grouping'
+                      AND created_at >= %s AND created_at < %s
+                 GROUP BY 1""",
+                [start, end],
+            )
+            for r in cur.fetchall():
+                action = r["event_type"].split(".", 1)[-1]
+                if action in summary:
+                    summary[action] = {
+                        "count": int(r["count"]),
+                        "visitors": int(r["visitors"] or 0),
+                        "groupings": int(r["groupings"] or 0),
+                    }
+
+            cur.execute(
+                """SELECT metadata->>'mode' AS mode, COUNT(*)::int AS count
+                     FROM usage_events
+                    WHERE event_type = 'grouping.import'
+                      AND created_at >= %s AND created_at < %s
+                 GROUP BY 1""",
+                [start, end],
+            )
+            for r in cur.fetchall():
+                if r["mode"] in import_modes:
+                    import_modes[r["mode"]] = int(r["count"])
+
+            cur.execute(
+                """SELECT date_trunc(%s, created_at) AS bucket,
+                          event_type,
+                          COUNT(*)::int AS count
+                     FROM usage_events
+                    WHERE category = 'grouping'
+                      AND created_at >= %s AND created_at < %s
+                 GROUP BY 1, 2
+                 ORDER BY 1""",
+                [gran, start, end],
+            )
+            for r in cur.fetchall():
+                timeline.append(
+                    {
+                        "bucket": _iso(r["bucket"]),
+                        "series": r["event_type"].split(".", 1)[-1],
+                        "count": int(r["count"]),
+                    }
+                )
+
+            cur.execute(
+                """SELECT ue.created_at AS created_at,
+                          ue.event_type AS event_type,
+                          ue.metadata->>'mode' AS mode,
+                          (ue.metadata->>'count')::int AS count,
+                          u.display_name AS display_name
+                     FROM usage_events ue
+                     LEFT JOIN users u ON u.api_key_id::text = ue.actor_api_key_id
+                    WHERE ue.category = 'grouping'
+                      AND ue.created_at >= %s AND ue.created_at < %s
+                 ORDER BY ue.created_at DESC
+                    LIMIT %s""",
+                [start, end, int(recent_limit)],
+            )
+            for r in cur.fetchall():
+                recent.append(
+                    {
+                        "created_at": _iso(r["created_at"]),
+                        "action": r["event_type"].split(".", 1)[-1],
+                        "mode": r["mode"],
+                        "count": r["count"],
+                        "actor": r["display_name"],
+                    }
+                )
+
+    payload = {
+        "from": _iso(start),
+        "to": _iso(end),
+        "granularity": gran,
+        "summary": summary,
+        "import_modes": import_modes,
+        "timeline": timeline,
+        "recent": recent,
+    }
+    _cache_put(cache_key, payload)
+    return payload
+
+
+# ---------------------------------------------------------------------------
 # /map-layers — TOPS map "Advanced Layers" usage aggregation.
 #
 # Sourced from ``layer.*`` rows (category ``map_layer``) recorded by

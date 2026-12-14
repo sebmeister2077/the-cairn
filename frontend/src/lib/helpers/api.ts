@@ -4586,6 +4586,44 @@ export interface UsagePromo extends UsageWindow {
     }>;
 }
 
+export type GuideUsageAction = "shown" | "completed" | "skipped";
+
+export interface UsageGuideRow {
+    guide_id: string;
+    shown: number;
+    shown_auto: number;
+    shown_manual: number;
+    completed: number;
+    skipped: number;
+    visitors_shown: number;
+    visitors_completed: number;
+    visitors_skipped: number;
+}
+
+export interface UsageGuides extends UsageWindow {
+    granularity: UsageGranularity;
+    selected_guide_id: string | null;
+    by_guide: UsageGuideRow[];
+    skip_steps: Array<{ step: number; count: number }>;
+    timeline: Array<{ bucket: string; series: GuideUsageAction; count: number }>;
+}
+
+export type GroupingFileUsageAction = "export" | "import" | "import_invalid";
+
+export interface UsageGroupings extends UsageWindow {
+    granularity: UsageGranularity;
+    summary: Record<GroupingFileUsageAction, { count: number; visitors: number; groupings: number }>;
+    import_modes: { merge: number; replace: number };
+    timeline: Array<{ bucket: string; series: GroupingFileUsageAction; count: number }>;
+    recent: Array<{
+        created_at: string;
+        action: GroupingFileUsageAction;
+        mode: "merge" | "replace" | null;
+        count: number | null;
+        actor: string | null;
+    }>;
+}
+
 export interface UsageWindowParams {
     from?: string;
     to?: string;
@@ -4659,6 +4697,20 @@ export const adminUsage = {
             to: p.to,
             granularity: p.granularity,
             promo_id: p.promo_id,
+            recent_limit: p.recent_limit,
+        }, signal),
+    guides: (p: UsageGranularityParams & { guide_id?: string }, signal?: AbortSignal) =>
+        _usageGet<UsageGuides>("guides", {
+            from: p.from,
+            to: p.to,
+            granularity: p.granularity,
+            guide_id: p.guide_id,
+        }, signal),
+    groupings: (p: UsageGranularityParams & { recent_limit?: number }, signal?: AbortSignal) =>
+        _usageGet<UsageGroupings>("groupings", {
+            from: p.from,
+            to: p.to,
+            granularity: p.granularity,
             recent_limit: p.recent_limit,
         }, signal),
     savedRoutes: (

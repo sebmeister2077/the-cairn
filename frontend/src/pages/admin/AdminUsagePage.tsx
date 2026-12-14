@@ -1,3 +1,4 @@
+import { GroupingsSection } from "@/components/admin/usage/GroupingsSection";
 import { PromoSection } from "@/components/admin/usage/PromoSection";
 import { SavedRoutesSection } from "@/components/admin/usage/SavedRoutesSection";
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card";
@@ -41,6 +42,7 @@ type SectionKey =
   | "entities"
   | "map_layers"
   | "saved_routes"
+  | "groupings"
   | "admin"
   | "queues"
   | "downloads"
@@ -59,6 +61,7 @@ const SECTIONS: { key: SectionKey; label: string }[] = [
   { key: "entities", label: "Items & Players" },
   { key: "map_layers", label: "Map Layers" },
   { key: "saved_routes", label: "Saved Routes" },
+  { key: "groupings", label: "Groupings" },
   { key: "admin", label: "Admin Activity" },
   // { key: "queues", label: "Queue Velocity" },
   // { key: "downloads", label: "Downloads" },
@@ -211,6 +214,9 @@ export function AdminUsagePage({ promoOnly = false }: { promoOnly?: boolean }) {
       )}
       {section === "saved_routes" && (
         <SavedRoutesSection from={range.from} to={range.to} granularity={granularity} />
+      )}
+      {section === "groupings" && (
+        <GroupingsSection from={range.from} to={range.to} granularity={granularity} />
       )}
       {section === "admin" && (
         <AdminActivitySection from={range.from} to={range.to} granularity={granularity} />

@@ -57,6 +57,8 @@ _CATEGORY_BY_PREFIX = {
     "site_search": "site_search",
     "promo": "promo",
     "layer": "map_layer",
+    "guide": "guide",
+    "grouping": "grouping",
 }
 
 

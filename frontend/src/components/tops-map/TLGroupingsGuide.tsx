@@ -20,7 +20,7 @@ interface TLGroupingsGuideProps {
   step: number;
   onStepChange: (step: number) => void;
   /** Called when the guide is skipped or finished. */
-  onClose: () => void;
+  onClose: (reason: "skipped" | "completed") => void;
 }
 
 /**
@@ -55,7 +55,7 @@ export function TLGroupingsGuide({ step, onStepChange, onClose }: TLGroupingsGui
         {t(`topsMap.groupingsDrawer.guide.steps.${current.key}.body`)}
       </p>
       <div className="flex items-center gap-1.5">
-        <Button type="button" size="xs" variant="ghost" onClick={onClose}>
+        <Button type="button" size="xs" variant="ghost" onClick={() => onClose("skipped")}>
           {t("topsMap.groupingsDrawer.guide.skip")}
         </Button>
         <div className="ml-auto flex items-center gap-1.5">
@@ -73,7 +73,7 @@ export function TLGroupingsGuide({ step, onStepChange, onClose }: TLGroupingsGui
           <Button
             type="button"
             size="xs"
-            onClick={() => (isLast ? onClose() : onStepChange(step + 1))}
+            onClick={() => (isLast ? onClose("completed") : onStepChange(step + 1))}
           >
             {isLast ? (
               <>

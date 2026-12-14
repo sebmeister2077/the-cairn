@@ -18,6 +18,9 @@ export const TL_GROUPINGS_GUIDE_STEPS: ReadonlyArray<{
 
 const GUIDE_SEEN_LS_PREFIX = "tops-map-tl-groupings-guide-seen";
 
+/** Stable id reported to usage telemetry (`guide.*` events). */
+export const TL_GROUPINGS_GUIDE_ID = "tl_groupings";
+
 // FNV-1a, so the per-account key doesn't store a second copy of the API key.
 function accountKey(apiKey: string): string {
   if (!apiKey) return "anon";

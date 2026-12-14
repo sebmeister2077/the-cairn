@@ -550,6 +550,152 @@ async def record_promo_event(
     )
 
 
+def _optional_actor_id(x_api_key: Optional[str]):
+    if not x_api_key:
+        return None
+    try:
+        return resolve_key_id(x_api_key)
+    except Exception:
+        return None
+
+
+def _bounded_int(raw: object, lo: int, hi: int) -> Optional[int]:
+    # bool is an int subclass; reject it so `true` isn't stored as 1.
+    if isinstance(raw, bool) or not isinstance(raw, int):
+        return None
+    return raw if lo <= raw <= hi else None
+
+
+# ---------------------------------------------------------------------------
+# Onboarding-guide telemetry (generic across guides).
+#
+# Stored as ``guide.<action>`` under category ``guide`` with the guide id in
+# ``metadata.guide_id``, so new guides need no backend change. ``shown`` is
+# logged when a guide starts (auto on first open, or manually re-opened);
+# ``completed`` / ``skipped`` carry the step the user was on. Guides that were
+# shown but neither completed nor skipped were abandoned (drawer closed).
+# ---------------------------------------------------------------------------
+
+_GUIDE_ACTIONS = frozenset({"shown", "completed", "skipped"})
+_GUIDE_TRIGGERS = frozenset({"auto", "manual"})
+_GUIDE_ID_RE = re.compile(r"^[a-z0-9_-]{1,48}$")
+_GUIDE_MAX_STEPS = 50
+_GUIDE_MAX_PER_WINDOW = 30
+_GUIDE_WINDOW_SECONDS = 60
+
+
+@router.post("/guide-event", status_code=204)
+async def record_guide_event(
+    request: Request,
+    payload: dict,
+    x_api_key: Optional[str] = Header(default=None, alias="X-API-Key"),
+) -> None:
+    """Record one onboarding-guide interaction into ``usage_events``.
+
+    Body shape::
+
+        {"guide_id": "tl_groupings", "action": "shown", "trigger": "auto"}
+        {"guide_id": "tl_groupings", "action": "skipped", "step": 2, "total": 5}
+
+    ``step`` is 1-based (the step visible when the guide was closed).
+    """
+    if not isinstance(payload, dict):
+        raise HTTPException(status_code=400, detail="invalid body")
+
+    action = payload.get("action")
+    if not isinstance(action, str) or action not in _GUIDE_ACTIONS:
+        raise HTTPException(status_code=400, detail="invalid action")
+
+    guide_id = payload.get("guide_id")
+    if not isinstance(guide_id, str) or not _GUIDE_ID_RE.match(guide_id):
+        raise HTTPException(status_code=400, detail="invalid guide_id")
+
+    metadata: dict = {"guide_id": guide_id}
+    if action == "shown":
+        trigger = payload.get("trigger")
+        if isinstance(trigger, str) and trigger in _GUIDE_TRIGGERS:
+            metadata["trigger"] = trigger
+    else:
+        step = _bounded_int(payload.get("step"), 1, _GUIDE_MAX_STEPS)
+        total = _bounded_int(payload.get("total"), 1, _GUIDE_MAX_STEPS)
+        if step is not None:
+            metadata["step"] = step
+        if total is not None:
+            metadata["total"] = total
+
+    ip_hash = _hash_ip(_get_client_ip(request))
+    check_scoped_rate_limit(ip_hash, "guide-event", _GUIDE_MAX_PER_WINDOW, _GUIDE_WINDOW_SECONDS)
+
+    usage_events.record(
+        f"guide.{action}",
+        actor_api_key_id=_optional_actor_id(x_api_key),
+        category="guide",
+        metadata=metadata,
+        ip_hash=ip_hash,
+    )
+
+
+# ---------------------------------------------------------------------------
+# TL groupings file import/export telemetry.
+#
+# Stored as ``grouping.<action>`` under category ``grouping``. Groupings live
+# in the browser, so these client-side events are the only signal that the
+# backup/share flow is used.
+# ---------------------------------------------------------------------------
+
+_GROUPING_ACTIONS = frozenset({"export", "import", "import_invalid"})
+_GROUPING_IMPORT_MODES = frozenset({"merge", "replace"})
+_GROUPING_MAX_COUNT = 10_000
+_GROUPING_MAX_PER_WINDOW = 30
+_GROUPING_WINDOW_SECONDS = 60
+
+
+@router.post("/grouping-event", status_code=204)
+async def record_grouping_event(
+    request: Request,
+    payload: dict,
+    x_api_key: Optional[str] = Header(default=None, alias="X-API-Key"),
+) -> None:
+    """Record one TL-groupings file import/export into ``usage_events``.
+
+    Body shape::
+
+        {"action": "export", "count": 3}
+        {"action": "import", "mode": "merge", "count": 2}
+        {"action": "import_invalid"}
+
+    ``count`` is the number of groupings in the file.
+    """
+    if not isinstance(payload, dict):
+        raise HTTPException(status_code=400, detail="invalid body")
+
+    action = payload.get("action")
+    if not isinstance(action, str) or action not in _GROUPING_ACTIONS:
+        raise HTTPException(status_code=400, detail="invalid action")
+
+    metadata: dict = {}
+    count = _bounded_int(payload.get("count"), 0, _GROUPING_MAX_COUNT)
+    if count is not None and action != "import_invalid":
+        metadata["count"] = count
+    if action == "import":
+        mode = payload.get("mode")
+        if isinstance(mode, str) and mode in _GROUPING_IMPORT_MODES:
+            metadata["mode"] = mode
+
+    ip_hash = _hash_ip(_get_client_ip(request))
+    check_scoped_rate_limit(
+        ip_hash, "grouping-event", _GROUPING_MAX_PER_WINDOW, _GROUPING_WINDOW_SECONDS
+    )
+
+    usage_events.record(
+        f"grouping.{action}",
+        actor_api_key_id=_optional_actor_id(x_api_key),
+        category="grouping",
+        metadata=metadata or None,
+        ip_hash=ip_hash,
+    )
+
+
 # ---------------------------------------------------------------------------
 # Public per-item view counts (powers the Item Search "Most views" sort).
 #
