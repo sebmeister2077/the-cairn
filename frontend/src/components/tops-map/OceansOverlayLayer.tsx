@@ -25,6 +25,10 @@ const OCEANS_WORLD_BBOX = {
 // N/S orientation, so absolute-space extents must not be flipped.
 const WORLD_CENTER_OFFSET = 512000;
 
+// Extra margin around the visible rect (as a fraction of its span) inside
+// which bodies are still rendered.
+const CULL_MARGIN_RATIO = 0.1;
+
 interface OceanBody {
   minX: number;
   minZ: number;
@@ -43,9 +47,9 @@ interface OceansOverlayLayerProps {
   imageHeight: number;
   /** Optional opacity (0-1). Defaults to 0.55 so map tiles stay readable. */
   opacity?: number;
-  /** Visible world rectangle (viewer frame, spawn-centred). When set, only
-   *  bodies intersecting it are rendered so panned-away boxes don't inflate
-   *  the DOM. Null/undefined renders every body. */
+  /** Visible world rectangle (viewer frame, spawn-centred). Only bodies
+   *  intersecting it (plus a small margin) are rendered so off-screen boxes
+   *  don't inflate the DOM. Null/undefined renders no bodies. */
   viewportBounds?: { minX: number; maxX: number; minZ: number; maxZ: number } | null;
 }
 
@@ -96,33 +100,26 @@ export function OceansOverlayLayer({
     const toPxX = (absX: number) => (absX - WORLD_CENTER_OFFSET - stats.start_x) * ppbX;
     const toPxY = (absZ: number) => (absZ - WORLD_CENTER_OFFSET - stats.start_z) * ppbZ;
 
+    // Until the viewer reports its visible rect, render nothing rather than
+    // mounting every body in the world.
+    if (!viewportBounds) return [];
+
     // Cull to the visible rect (in the same viewer frame the bodies convert
-    // to: absolute - OFFSET). Pad by one viewport span so boxes are already
-    // mounted before they scroll in during the 300ms-debounced pan lag.
-    let cull: { minX: number; maxX: number; minZ: number; maxZ: number } | null = null;
-    if (viewportBounds) {
-      const padX = viewportBounds.maxX - viewportBounds.minX || 0;
-      const padZ = viewportBounds.maxZ - viewportBounds.minZ || 0;
-      cull = {
-        minX: viewportBounds.minX - padX,
-        maxX: viewportBounds.maxX + padX,
-        minZ: viewportBounds.minZ - padZ,
-        maxZ: viewportBounds.maxZ + padZ,
-      };
-    }
+    // to: absolute - OFFSET), with a small margin so edge boxes don't pop in
+    // late after the 300ms-debounced viewport report.
+    const padX = (viewportBounds.maxX - viewportBounds.minX) * CULL_MARGIN_RATIO || 0;
+    const padZ = (viewportBounds.maxZ - viewportBounds.minZ) * CULL_MARGIN_RATIO || 0;
+    const cullMinX = viewportBounds.minX - padX + WORLD_CENTER_OFFSET;
+    const cullMaxX = viewportBounds.maxX + padX + WORLD_CENTER_OFFSET;
+    const cullMinZ = viewportBounds.minZ - padZ + WORLD_CENTER_OFFSET;
+    const cullMaxZ = viewportBounds.maxZ + padZ + WORLD_CENTER_OFFSET;
 
     const out: Array<{ key: number; left: number; top: number; width: number; height: number }> =
       [];
     for (let i = 0; i < bodies.length; i++) {
       const b = bodies[i];
-      if (cull) {
-        const bMinX = b.minX - WORLD_CENTER_OFFSET;
-        const bMaxX = b.maxX - WORLD_CENTER_OFFSET;
-        const bMinZ = b.minZ - WORLD_CENTER_OFFSET;
-        const bMaxZ = b.maxZ - WORLD_CENTER_OFFSET;
-        if (bMaxX < cull.minX || bMinX > cull.maxX || bMaxZ < cull.minZ || bMinZ > cull.maxZ) {
-          continue;
-        }
+      if (b.maxX < cullMinX || b.minX > cullMaxX || b.maxZ < cullMinZ || b.minZ > cullMaxZ) {
+        continue;
       }
       const x1 = toPxX(b.minX);
       const x2 = toPxX(b.maxX);
@@ -170,7 +167,7 @@ export function OceansOverlayLayer({
           }}
         />
       ))}
-      <img
+      {/* <img
         src={oceanImg}
         alt=""
         draggable={false}
@@ -189,7 +186,7 @@ export function OceansOverlayLayer({
           imageRendering: "pixelated",
           pointerEvents: "none",
         }}
-      />
+      /> */}
     </div>
   );
 }
