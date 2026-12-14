@@ -193,10 +193,7 @@ export function FullscreenControlsOverlay({
     [dispatch],
   );
   const showMisc = useAppSelector((s) => s.mapView.showMisc);
-  const setShowMisc = useCallback(
-    (next: boolean) => dispatch(setShowMiscAction(next)),
-    [dispatch],
-  );
+  const setShowMisc = useCallback((next: boolean) => dispatch(setShowMiscAction(next)), [dispatch]);
   const showTerminus = useAppSelector((s) => s.mapView.showTerminus);
   const setShowTerminus = useCallback(
     (next: boolean) => dispatch(setShowTerminusAction(next)),
@@ -681,6 +678,19 @@ export function FullscreenControlsOverlay({
             className="shadow-md backdrop-blur"
             contentClassName="px-2 pb-2"
           >
+            {showAdvancedMapOptions && (
+              <Button
+                type="button"
+                variant={siteSearchOpen ? "default" : "secondary"}
+                size="sm"
+                className="shadow-md"
+                onClick={() => openSiteSearchPanel(dispatch, !siteSearchOpen)}
+                title={t("siteSearch.openTooltip")}
+              >
+                <Search className="size-4 mr-1" />
+                {t("siteSearch.openButton")}
+              </Button>
+            )}
             <AuctionHeatmapControl
               variant="fullscreen"
               layer={auctionLayer}
@@ -960,19 +970,7 @@ export function FullscreenControlsOverlay({
             <Sailboat className="size-4 mr-1" />
             {t("sailboatPlanner.button")}
           </Button>
-          {showAdvancedMapOptions && (
-            <Button
-              type="button"
-              variant={siteSearchOpen ? "default" : "secondary"}
-              size="sm"
-              className="shadow-md"
-              onClick={() => openSiteSearchPanel(dispatch, !siteSearchOpen)}
-              title={t("siteSearch.openTooltip")}
-            >
-              <Search className="size-4 mr-1" />
-              {t("siteSearch.openButton")}
-            </Button>
-          )}
+
           {isAdmin && (
             <Button
               type="button"
