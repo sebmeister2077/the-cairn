@@ -31,6 +31,7 @@
 - [] Increase rapids radius to 100k
 - [] Export Forestry & Fauna areas
 - [] Show preview overlay item count before toggling it on
+- [] Show hover on a TL endpoint when hovering a TL in a planned route
 - [x] Fix some currently Broken TLs appear on the map even if fixed TLs exist for them for the same coordinates
 
 

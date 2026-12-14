@@ -24,7 +24,37 @@ import {
 } from "recharts";
 import { formatGameDate } from "@/lib/formatting/format-duration";
 import { percentileSorted } from "@/lib/market/auction";
+import { createGameDateTick } from "@/components/market/DualDateAxisTick";
+import { formatListingDate } from "@/components/market/VirtualTable";
 import type { PlayerActivityPoint, PlayerPricingHistoryPoint } from "@/models/auction";
+import { useRealDateForGameHours } from "@/hooks/useRealDateForGameHours";
+
+/** Maps an in-game total-hours value to a real-world date (ISO), or null. */
+type RealDateForGameHours = (gameHours: number) => string | null;
+
+/** Formatted real-world date for an in-game time, or null when unavailable. */
+function realDateLabel(
+  realDateForGameHours: RealDateForGameHours | undefined,
+  gameHours: number,
+): string | null {
+  const iso = realDateForGameHours?.(gameHours);
+  return iso ? formatListingDate(iso) : null;
+}
+
+/** X-axis props for an in-game-hours axis: a two-line tick (in-game date over
+ * real-world date) when a real-date mapping is available, else a plain tick. */
+function useGameDateXAxisProps(
+  realDateForGameHours: RealDateForGameHours | undefined,
+  axisStroke: string,
+) {
+  return useMemo(
+    () =>
+      realDateForGameHours
+        ? { tick: createGameDateTick(realDateForGameHours), height: 42, minTickGap: 40 }
+        : { tick: { fontSize: 11, fill: axisStroke } },
+    [realDateForGameHours, axisStroke],
+  );
+}
 
 /** Track the app's dark/light theme (a `dark` class on `<html>`). */
 function useIsDarkTheme(): boolean {
@@ -61,11 +91,13 @@ const BOUGHT_COLOR = "#f59e0b";
 interface PricingTooltipProps {
   active?: boolean;
   payload?: { payload: PlotPoint }[];
+  realDateForGameHours?: RealDateForGameHours;
 }
 
-function PricingTooltip({ active, payload }: PricingTooltipProps) {
+function PricingTooltip({ active, payload, realDateForGameHours }: PricingTooltipProps) {
   if (!active || !payload?.length) return null;
   const p = payload[0].payload;
+  const realDate = realDateLabel(realDateForGameHours, p.gameHours);
   const prem = p.premiumPct ?? 0;
   const sign = prem >= 0 ? "+" : "";
   const premClass =
@@ -85,7 +117,8 @@ function PricingTooltip({ active, payload }: PricingTooltipProps) {
         <span className="truncate font-medium">{p.name}</span>
       </div>
       <div className="mb-1 text-xs text-muted-foreground">
-        {formatGameDate(p.gameHours)} · {p.sold ? "Sold" : "Listed"}
+        {formatGameDate(p.gameHours)}
+        {realDate ? ` (${realDate})` : ""} · {p.sold ? "Sold" : "Listed"}
       </div>
       <div className="flex items-center justify-between gap-4">
         <span className="text-muted-foreground">Price / unit</span>
@@ -138,9 +171,11 @@ export function PlayerPricingChart({
   points: PlayerPricingHistoryPoint[];
   height?: number;
 }) {
+  const realDateForGameHours = useRealDateForGameHours();
   const isDark = useIsDarkTheme();
   const gridStroke = isDark ? "#1f2937" : "#e5e7eb";
   const axisStroke = isDark ? "#94a3b8" : "#64748b";
+  const xAxisProps = useGameDateXAxisProps(realDateForGameHours, axisStroke);
 
   const { sold, unsold, domain } = useMemo(() => {
     const withRef = points.filter((p) => p.premiumPct != null);
@@ -228,7 +263,7 @@ export function PlayerPricingChart({
           name="Game date"
           domain={["dataMin", "dataMax"]}
           tickFormatter={(v) => formatGameDate(v as number)}
-          tick={{ fontSize: 11, fill: axisStroke }}
+          {...xAxisProps}
           stroke={axisStroke}
         />
         <YAxis
@@ -253,7 +288,10 @@ export function PlayerPricingChart({
             fill: axisStroke,
           }}
         />
-        <Tooltip content={<PricingTooltip />} wrapperStyle={{ outline: "none" }} />
+        <Tooltip
+          content={<PricingTooltip realDateForGameHours={realDateForGameHours} />}
+          wrapperStyle={{ outline: "none" }}
+        />
         <Legend wrapperStyle={{ fontSize: 12 }} />
         <Scatter name="Sold" data={sold} fill={SOLD_COLOR} fillOpacity={0.7} />
         <Scatter name="Listed" data={unsold} fill={UNSOLD_COLOR} fillOpacity={0.55} />
@@ -269,13 +307,18 @@ interface ActivityTooltipProps {
   active?: boolean;
   label?: number | string;
   payload?: { name?: string; value?: number; color?: string; dataKey?: string | number }[];
+  realDateForGameHours?: RealDateForGameHours;
 }
 
-function ActivityTooltip({ active, payload, label }: ActivityTooltipProps) {
+function ActivityTooltip({ active, payload, label, realDateForGameHours }: ActivityTooltipProps) {
   if (!active || !payload?.length) return null;
+  const realDate = realDateLabel(realDateForGameHours, Number(label));
   return (
     <div style={tooltipStyle} className="px-2.5 py-1.5">
-      <div className="mb-1 font-medium">{formatGameDate(Number(label))}</div>
+      <div className={realDate ? "font-medium" : "mb-1 font-medium"}>
+        {formatGameDate(Number(label))}
+      </div>
+      {realDate && <div className="mb-1 text-xs text-muted-foreground">{realDate}</div>}
       <div className="space-y-0.5">
         {payload.map((e) => (
           <div key={String(e.dataKey ?? e.name)} className="flex items-center gap-2">
@@ -301,9 +344,12 @@ export function PlayerActivityChart({
   activity: PlayerActivityPoint[];
   height?: number;
 }) {
+  const realDateForGameHours = useRealDateForGameHours();
+
   const isDark = useIsDarkTheme();
   const gridStroke = isDark ? "#1f2937" : "#e5e7eb";
   const axisStroke = isDark ? "#94a3b8" : "#64748b";
+  const xAxisProps = useGameDateXAxisProps(realDateForGameHours, axisStroke);
 
   if (activity.length === 0) {
     return (
@@ -320,7 +366,7 @@ export function PlayerActivityChart({
         <XAxis
           dataKey="gameHours"
           tickFormatter={(v) => formatGameDate(v as number)}
-          tick={{ fontSize: 11, fill: axisStroke }}
+          {...xAxisProps}
           stroke={axisStroke}
         />
         <YAxis
@@ -328,7 +374,10 @@ export function PlayerActivityChart({
           tick={{ fontSize: 11, fill: axisStroke }}
           stroke={axisStroke}
         />
-        <Tooltip content={<ActivityTooltip />} wrapperStyle={{ outline: "none" }} />
+        <Tooltip
+          content={<ActivityTooltip realDateForGameHours={realDateForGameHours} />}
+          wrapperStyle={{ outline: "none" }}
+        />
         <Legend wrapperStyle={{ fontSize: 12 }} />
         <Bar dataKey="listed" name="Listed" fill={LISTED_COLOR} />
         <Bar dataKey="sold" name="Sold" fill={SOLD_COLOR} />
