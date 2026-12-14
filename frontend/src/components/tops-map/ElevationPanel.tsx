@@ -19,6 +19,7 @@ import {
 } from "@/lib/elevation/types";
 import { useTranslation } from "@/lib/i18n";
 import { cn } from "@/lib/helpers/utils";
+import { WorldDataIcon } from "./WorldDataIcon";
 
 interface ElevationPanelProps {
   status: "idle" | "loading" | "ready" | "error";
@@ -102,6 +103,7 @@ export function ElevationPanel({ status, error }: ElevationPanelProps) {
     <div className="flex flex-col rounded-md border bg-background/95 px-3 py-2 text-sm shadow-md backdrop-blur">
       <div className="cursor-pointer flex items-center gap-2" onClick={() => setEnabled(!enabled)}>
         <Switch checked={enabled} aria-label={t("topsMap.elevation")} />
+        <WorldDataIcon layer="elevation" />
         <Label className="cursor-pointer">{t("topsMap.elevation")}</Label>
         {status === "loading" && enabled && (
           <span className="text-xs text-muted-foreground ml-1">…</span>

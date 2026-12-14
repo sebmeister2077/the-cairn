@@ -1,5 +1,6 @@
 import { useCallback, useMemo } from "react";
 import { AlertTriangle, Sprout } from "lucide-react";
+import { WorldDataIcon } from "./WorldDataIcon";
 import { Switch } from "@/components/ui/switch";
 import { Label } from "@/components/ui/label";
 import { Slider } from "@/components/ui/slider";
@@ -252,6 +253,7 @@ export function ClimateControlsPanel({ layerMeta, status, error }: ClimateContro
         onClick={() => onMasterToggle(!enabled)}
       >
         <Switch checked={enabled} aria-label={t("topsMap.climate")} />
+        <WorldDataIcon layer="climate" />
         <Label className="cursor-pointer">{t("topsMap.climate")}</Label>
         {/* {enabled && (
           <Tooltip>

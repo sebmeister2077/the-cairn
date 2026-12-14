@@ -16,6 +16,7 @@ import {
   STABILITY_Y_STEP,
   type StabilitySliceMeta,
 } from "@/lib/stability/types";
+import { WorldDataIcon } from "./WorldDataIcon";
 
 interface TemporalStabilityPanelProps {
   /** Active depth-slice metadata (stats). `null` while disabled/loading. */
@@ -84,6 +85,7 @@ export function TemporalStabilityPanel({ sliceMeta, status, error }: TemporalSta
       {/* Master row */}
       <div className="cursor-pointer flex items-center gap-2" onClick={() => setEnabled(!enabled)}>
         <Switch checked={enabled} aria-label="Temporal stability" />
+        <WorldDataIcon layer="stability" />
         <Label className="cursor-pointer">Temporal stability</Label>
         {status === "loading" && enabled && (
           <span className="text-xs text-muted-foreground ml-1">…</span>

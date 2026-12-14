@@ -71,6 +71,7 @@ import { ElevationPanel } from "./ElevationPanel";
 import { PlayerClaimsControl } from "./PlayerClaimsControl";
 import { RapidsControl } from "./RapidsControl";
 import { CollapsibleSection } from "./CollapsibleSection";
+import { WorldDataIcon } from "./WorldDataIcon";
 import { AuctionHeatmapControl, type AuctionLayer } from "./AuctionHeatmapControl";
 import type { LegendEntry } from "@/lib/rockstrata/types";
 import type { ClimateLayerMeta } from "@/lib/climate/types";
@@ -695,6 +696,7 @@ export function FullscreenControlsOverlay({
               )}
             >
               <Switch checked={showOceans} aria-label={t("topsMap.showOceansOverlay")} />
+              <WorldDataIcon layer="oceans" />
               <Label className="cursor-pointer">{t("topsMap.oceans")}</Label>
               <span className="text-xs text-muted-foreground">
                 {t("topsMap.totalCount", { count: OCEANS_TOTAL_COUNT.toLocaleString() })}
@@ -711,6 +713,7 @@ export function FullscreenControlsOverlay({
                 checked={showRecordedBrokenTLs}
                 aria-label={t("topsMap.showRecordedBrokenTLsOverlay")}
               />
+              <WorldDataIcon layer="brokenTLs" />
               <Label className="cursor-pointer">{t("topsMap.showRecordedBrokenTLs")}</Label>
               <span className="text-xs text-muted-foreground">
                 {t("topsMap.totalCount", {
@@ -730,6 +733,7 @@ export function FullscreenControlsOverlay({
                 checked={showTraderClaims}
                 aria-label={t("topsMap.showTraderClaimsOverlay")}
               />
+              <WorldDataIcon layer="traderClaims" />
               <Label className="cursor-pointer">{t("topsMap.showTraderClaims")}</Label>
               <span className="text-xs text-muted-foreground">
                 {t("topsMap.totalCount", {
@@ -751,6 +755,7 @@ export function FullscreenControlsOverlay({
                 className="cursor-pointer flex items-center gap-2"
               >
                 <Switch checked={showRockStrata} aria-label={t("topsMap.showRockStrataOverlay")} />
+                <WorldDataIcon layer="rockStrata" />
                 <Label className="cursor-pointer">{t("topsMap.rockStrata")}</Label>
               </div>
               <div

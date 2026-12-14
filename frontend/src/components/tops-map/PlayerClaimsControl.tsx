@@ -1,5 +1,6 @@
 import { useCallback, useEffect, useMemo, useState } from "react";
 import { Info, Search } from "lucide-react";
+import { WorldDataIcon } from "./WorldDataIcon";
 import { Label } from "../ui/label";
 import { Switch } from "../ui/switch";
 import { Slider } from "../ui/slider";
@@ -97,6 +98,7 @@ export function PlayerClaimsControl({ variant = "card" }: PlayerClaimsControlPro
         className="cursor-pointer flex items-center gap-2"
       >
         <Switch checked={showPlayerClaims} aria-label={t("topsMap.showPlayerClaimsOverlay")} />
+        <WorldDataIcon layer="playerClaims" />
         <Label className="cursor-pointer">{t("topsMap.showPlayerClaims")}</Label>
         <span className="text-xs text-muted-foreground">
           {t("topsMap.totalCount", {

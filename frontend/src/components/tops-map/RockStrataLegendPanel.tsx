@@ -9,6 +9,7 @@ import { isLayerAvailable } from "@/lib/rockstrata/loader";
 import { cn } from "@/lib/helpers/utils";
 import { useReduxState } from "@/store/hooks";
 import { Spinner } from "../ui/spinner";
+import { WorldDataIcon } from "./WorldDataIcon";
 
 interface RockStrataLegendPanelProps {
   enabled: boolean;
@@ -82,6 +83,7 @@ export function RockStrataLegendPanel({
           onCheckedChange={onEnabledChange}
           aria-label={t("topsMap.showRockStrataOverlay")}
         />
+        <WorldDataIcon layer="rockStrata" />
         <Label>{t("topsMap.rockStrata")}</Label>
         {status === "loading" && enabled && (
           <span className="text-xs text-muted-foreground ml-2">

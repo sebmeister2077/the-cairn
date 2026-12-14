@@ -16,6 +16,7 @@ import { ClimateHoverReadout } from "@/components/tops-map/ClimateHoverReadout";
 import { TemporalStabilityPanel } from "@/components/tops-map/TemporalStabilityPanel";
 import { ElevationPanel } from "@/components/tops-map/ElevationPanel";
 import { ElevationHoverReadout } from "@/components/tops-map/ElevationHoverReadout";
+import { WorldDataIcon } from "@/components/tops-map/WorldDataIcon";
 import { OCEANS_TOTAL_COUNT } from "@/components/tops-map/FullScreenOverlay";
 import type { useRockStrataOverlay } from "@/hooks/useRockStrataOverlay";
 import type { ClimateSampleResult, useClimateOverlay } from "@/hooks/useClimateOverlay";
@@ -153,6 +154,7 @@ export const AdvancedLayersSection = memo(function AdvancedLayersSection({
             onCheckedChange={setShowOceans}
             aria-label={t("topsMap.showOceansOverlay")}
           />
+          <WorldDataIcon layer="oceans" />
           <Label className="max-w-[calc(100%-3rem)]">{t("topsMap.oceans")}</Label>
           <span className="text-xs text-muted-foreground ml-2">
             {t("topsMap.totalCount", { count: OCEANS_TOTAL_COUNT.toLocaleString() })}
@@ -216,6 +218,7 @@ export const AdvancedLayersSection = memo(function AdvancedLayersSection({
             onCheckedChange={setShowRecordedBrokenTLs}
             aria-label={t("topsMap.showRecordedBrokenTLsOverlay")}
           />
+          <WorldDataIcon layer="brokenTLs" />
           <Label className="max-w-[calc(100%-3rem)]">{t("topsMap.showRecordedBrokenTLs")}</Label>
           <span className="text-xs text-muted-foreground ml-2">
             {t("topsMap.recordedBrokenTLsFound")}{" "}
@@ -233,6 +236,7 @@ export const AdvancedLayersSection = memo(function AdvancedLayersSection({
             onCheckedChange={setShowTraderClaims}
             aria-label={t("topsMap.showTraderClaimsOverlay")}
           />
+          <WorldDataIcon layer="traderClaims" />
           <Label className="max-w-[calc(100%-3rem)]">{t("topsMap.showTraderClaims")}</Label>
           <span className="text-xs text-muted-foreground ml-2">
             {t("topsMap.traderClaimsFound")}{" "}

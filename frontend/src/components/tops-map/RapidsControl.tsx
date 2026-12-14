@@ -1,6 +1,7 @@
 import { useCallback, useMemo, useState } from "react";
 import { Link } from "react-router-dom";
 import { ArrowRight, X } from "lucide-react";
+import { WorldDataIcon } from "./WorldDataIcon";
 import { Label } from "../ui/label";
 import { Switch } from "../ui/switch";
 import { Slider } from "../ui/slider";
@@ -107,6 +108,7 @@ export function RapidsControl({ variant = "card" }: RapidsControlProps) {
         className="cursor-pointer flex items-center gap-2"
       >
         <Switch checked={showRapids} aria-label={t("topsMap.showRapidsOverlay")} />
+        <WorldDataIcon layer="rapids" />
         <Label className="cursor-pointer">{t("topsMap.showRapids")}</Label>
         <span className="text-xs text-muted-foreground">
           {t("topsMap.totalCount", { count: (data?.counts.total ?? 0).toLocaleString() })}

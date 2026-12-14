@@ -3,6 +3,7 @@ import { Label } from "../ui/label";
 import { Switch } from "../ui/switch";
 import { Slider } from "../ui/slider";
 import { cn } from "@/lib/helpers/utils";
+import { WorldDataIcon } from "./WorldDataIcon";
 
 export type AuctionLayer = "off" | "sell" | "buy" | "both";
 
@@ -65,6 +66,7 @@ export function AuctionHeatmapControl({
           onCheckedChange={(on) => onLayerChange(on ? "both" : "off")}
           aria-label="Toggle trade heatmap overlay"
         />
+        <WorldDataIcon layer="auction" />
         <Label>Trade heatmap</Label>
         <span className={cn("text-xs text-muted-foreground", fullscreen ? "ml-auto" : "ml-2")}>
           Auction House trade density
