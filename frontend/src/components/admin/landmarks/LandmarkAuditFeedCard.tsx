@@ -12,7 +12,7 @@ import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { ChevronDown, ChevronUp, Loader2, Trash2 } from "lucide-react";
 import { useState } from "react";
 
-const COLLAPSED_COUNT = 2;
+const COLLAPSED_COUNT = 8;
 
 export function LandmarkAuditFeedCard() {
   const queryClient = useQueryClient();
