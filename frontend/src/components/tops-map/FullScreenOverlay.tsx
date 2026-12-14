@@ -937,19 +937,6 @@ export function FullscreenControlsOverlay({
               />
             ) : null}
           </Button>
-          {isAdmin && (
-            <Button
-              type="button"
-              variant={showMovementHeatmap ? "default" : "secondary"}
-              size="sm"
-              className="shadow-md"
-              onClick={() => dispatch(setRouteShowMovementHeatmap(!showMovementHeatmap))}
-              title={t("topsMap.movementHeatmap.tooltip")}
-            >
-              <Flame className="size-4 mr-1" />
-              {t("topsMap.movementHeatmap.button")}
-            </Button>
-          )}
           <Button
             type="button"
             variant={sailboatRoute?.found || sailboatOpen ? "default" : "secondary"}
@@ -970,8 +957,25 @@ export function FullscreenControlsOverlay({
             <Sailboat className="size-4 mr-1" />
             {t("sailboatPlanner.button")}
           </Button>
+        </CollapsibleSection>
+        {isAdmin && (
+          <CollapsibleSection
+            title={"Admin"}
+            className="shadow-md backdrop-blur"
+            contentClassName="px-2 pb-2"
+          >
+            <Button
+              type="button"
+              variant={showMovementHeatmap ? "default" : "secondary"}
+              size="sm"
+              className="shadow-md"
+              onClick={() => dispatch(setRouteShowMovementHeatmap(!showMovementHeatmap))}
+              title={t("topsMap.movementHeatmap.tooltip")}
+            >
+              <Flame className="size-4 mr-1" />
+              {t("topsMap.movementHeatmap.button")}
+            </Button>
 
-          {isAdmin && (
             <Button
               type="button"
               variant={boatTLEditMode ? "default" : "secondary"}
@@ -984,8 +988,8 @@ export function FullscreenControlsOverlay({
               <Sailboat className="size-4 mr-1" />
               {t("sailboatPlanner.adminToggle")}
             </Button>
-          )}
-        </CollapsibleSection>
+          </CollapsibleSection>
+        )}
       </div>
 
       {/* Bottom-left: landmark search. Collapsed behind a FAB on phones. */}
