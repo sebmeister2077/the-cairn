@@ -39,7 +39,7 @@ const KNOWN_ROUTES: string[] = [
     "/manage/resources",
     "/manage/licenses",
     "/manage/program-downloads",
-    "/audit/waypoints",
+    "/audit/landmarks",
     "/audit/translocators",
     "/audit/traders",
     "/audit/tl-screenshots",

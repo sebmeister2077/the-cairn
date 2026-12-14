@@ -200,7 +200,7 @@ const NavigationRoutes = {
     TLScreenshots: "/audit/tl-screenshots",
     ElkWalkable: "/audit/elk-walkable",
     RoutePlanner: "/audit/route-planner",
-    Waypoints: "/audit/waypoints",
+    Landmarks: "/audit/landmarks",
     Backups: "/audit/backups",
   },
   Usage: {
@@ -350,7 +350,7 @@ const subTabs: Subtabs = {
     { value: "/audit/auction-house", labelKey: "app.nav.subtabs.auctionHouse" },
     { value: "/audit/tl-screenshots", labelKey: "app.nav.subtabs.tlScreenshots" },
     { value: "/audit/elk-walkable", labelKey: "app.nav.subtabs.elkWalkable" },
-    { value: "/audit/waypoints", labelKey: "app.nav.subtabs.waypointsBackup" },
+    { value: "/audit/landmarks", labelKey: "app.nav.subtabs.landmarks" },
     { value: "/audit/backups", labelKey: "app.nav.subtabs.backups" },
   ],
   "/usage": [],
@@ -407,7 +407,7 @@ function getPendingCountFor(value: string, counts: AdminPendingCounts | undefine
   switch (value) {
     case "/multiplayer/contribute-map":
       return counts.map_contributions;
-    case "/audit/waypoints":
+    case "/audit/landmarks":
       return counts.landmark_renames;
     case "/audit/tl-screenshots":
       return counts.translocator_screenshots;
@@ -1257,9 +1257,9 @@ export function AppContent() {
             }
           />
           <Route
-            path="/audit/waypoints"
+            path="/audit/landmarks"
             element={
-              <ErrorBoundary title="Waypoints failed" resetKeys={[location.pathname]}>
+              <ErrorBoundary title="Landmarks failed" resetKeys={[location.pathname]}>
                 <AdminLandmarksPage />
               </ErrorBoundary>
             }
@@ -1275,8 +1275,9 @@ export function AppContent() {
           {/* Legacy /manage/* audit routes → redirect to their new /audit/* home */}
           <Route
             path="/manage/waypoints-backup"
-            element={<Navigate to="/audit/waypoints" replace />}
+            element={<Navigate to="/audit/landmarks" replace />}
           />
+          <Route path="/audit/waypoints" element={<Navigate to="/audit/landmarks" replace />} />
           <Route
             path="/manage/translocators"
             element={<Navigate to="/audit/translocators" replace />}

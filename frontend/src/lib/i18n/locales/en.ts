@@ -85,6 +85,7 @@ export const en = {
                 maintenance: "Maintenance",
                 resources: "Resources",
                 waypointsBackup: "Waypoints",
+                landmarks: "Landmarks",
                 backups: "Backups",
                 translocators: "Translocators",
                 traders: "Traders",
