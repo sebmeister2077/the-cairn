@@ -1303,18 +1303,20 @@
       "title": "Favorite TL groupings",
       "description": "Save sets of translocators you care about and reduce on-map clutter. Stored locally in this browser.",
       "viewMode": "View mode",
+      "viewModeHint": "Choose how the groupings you tick below change the TLs drawn on the map.",
       "modes": {
         "all": "All TLs",
         "filter": "Only selected",
         "highlight": "Highlight selected"
       },
       "modeHelp": {
-        "all": "Groupings have no effect on what's drawn.",
-        "filter": "Only TLs in the active groupings are rendered.",
-        "highlight": "All TLs are rendered; favorites are emphasized."
+        "all": "Every TL is drawn in the usual purple. Your groupings are ignored.",
+        "filter": "Only TLs from ticked groupings are drawn, each in its grouping's color. TLs shared by several ticked groupings turn white. All other TLs are hidden.",
+        "highlight": "Every TL is still drawn, but TLs from ticked groupings are drawn in bright white on top so you can follow them."
       },
-      "import": "Import",
-      "export": "Export",
+      "noActiveGroupingHint": "Tick at least one grouping below — until then the map shows every TL as usual.",
+      "import": "Import file",
+      "export": "Export to file",
       "invalidImport": "That file is not a valid TL groupings export.",
       "empty": "No groupings yet. Create one and click TLs on the map to add them.",
       "activateGrouping": "Activate grouping {name}",

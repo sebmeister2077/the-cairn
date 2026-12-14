@@ -1458,18 +1458,57 @@ const nl = {
             description:
                 "Sla sets van translocators op die je belangrijk vindt en verminder rommel op de kaart. Lokaal opgeslagen in deze browser.",
             viewMode: "Weergavemodus",
+            viewModeHint: "Kies hoe de groeperingen die je hieronder aanvinkt de TL's op de kaart veranderen.",
             modes: {
                 all: "Alle TL's",
                 filter: "Alleen geselecteerde",
                 highlight: "Selecties benadrukken",
             },
             modeHelp: {
-                all: "Groeperingen hebben geen effect op wat er wordt getekend.",
-                filter: "Alleen TL's in de actieve groeperingen worden weergegeven.",
-                highlight: "Alle TL's worden weergegeven; favorieten worden benadrukt.",
+                all: "Alle TL's worden in het gebruikelijke paars getekend. Je groeperingen worden genegeerd.",
+                filter: "Alleen TL's uit aangevinkte groeperingen worden getekend, elk in de kleur van hun groepering. TL's die in meerdere aangevinkte groeperingen zitten, worden wit. Alle andere TL's worden verborgen.",
+                highlight: "Alle TL's worden nog steeds getekend, maar TL's uit aangevinkte groeperingen worden er felwit bovenop getekend zodat je ze kunt volgen.",
             },
-            import: "Importeren",
-            export: "Exporteren",
+            noActiveGroupingHint: "Vink hieronder minstens één groepering aan \u2014 tot die tijd toont de kaart alle TL's zoals gewoonlijk.",
+            import: "Bestand importeren",
+            export: "Exporteren naar bestand",
+            filesTitle: "Back-up & delen",
+            filesHelp:
+                "Exporteren downloadt al je groeperingen als één .json-bestand \u2014 als back-up, om ze naar een andere browser te verhuizen of om met een vriend te delen. Importeren laadt zo'n bestand weer in.",
+            waysTitle: "Twee manieren om een groepering te krijgen:",
+            waysScratch: "<strong>Nieuwe groepering</strong> \u2014 maak je eigen door TL's op de kaart aan te klikken.",
+            waysLibrary:
+                "<strong>Community-bibliotheek</strong> \u2014 fork (je eigen bewerkbare kopie) of abonneer je (blijft gelijk met de updates van de maker) op een groepering van andere spelers.",
+            guide: {
+                open: "Groeperingengids tonen",
+                progress: "{current}/{total}",
+                skip: "Gids overslaan",
+                back: "Terug",
+                next: "Volgende",
+                done: "Begrepen",
+                steps: {
+                    intro: {
+                        title: "Wat zijn TL-groeperingen?",
+                        body: "Sets met translocators die je belangrijk vindt \u2014 bijv. de TL-route naar je basis. Gebruik ze om de kaart terug te brengen tot de TL's die je echt gebruikt.",
+                    },
+                    create: {
+                        title: "Maak je eigen",
+                        body: "Druk op Nieuwe groepering en klik dan TL's op de kaart aan om ze toe te voegen of te verwijderen. Druk op Stop met bewerken als je klaar bent.",
+                    },
+                    show: {
+                        title: "Toon ze op de kaart",
+                        body: "Vink het vakje naast een groepering aan en kies hier een weergavemodus: alleen jouw TL's, of ze uitlichten bovenop alle andere.",
+                    },
+                    library: {
+                        title: "Gebruik die van anderen",
+                        body: "De Community-bibliotheek bevat groeperingen van andere spelers. Forken = je eigen bewerkbare kopie. Abonneren = een alleen-lezen kopie die de updates van de maker krijgt.",
+                    },
+                    files: {
+                        title: "Back-up of verhuizen",
+                        body: "Groeperingen staan alleen in deze browser. Exporteer ze naar een bestand als back-up en importeer dat bestand in een andere browser.",
+                    },
+                },
+            },
             invalidImport: "Dat bestand is geen geldige TL‑groeperingen‑export.",
             empty: "Nog geen groeperingen. Maak er een en klik TL's op de kaart om ze toe te voegen.",
             activateGrouping: "Groepering {name} activeren",
@@ -1553,6 +1592,19 @@ const nl = {
                 installedSubscribe: "Geabonneerd — toegevoegd aan je groeperingen.",
                 publishedIndicator: "Gepubliceerd in de bibliotheek.",
                 updateAvailable: "Update beschikbaar (v{version})",
+                updatesCount: {
+                    one: "{count} update",
+                    few: "{count} updates",
+                    many: "{count} updates",
+                    other: "{count} updates",
+                },
+                updatesBanner: {
+                    one: "{count} van je abonnementen heeft een update. Synchroniseer hem op het tabblad Abonnementen.",
+                    few: "{count} van je abonnementen hebben updates. Synchroniseer ze op het tabblad Abonnementen.",
+                    many: "{count} van je abonnementen hebben updates. Synchroniseer ze op het tabblad Abonnementen.",
+                    other: "{count} van je abonnementen hebben updates. Synchroniseer ze op het tabblad Abonnementen.",
+                },
+                openSubscriptions: "Abonnementen openen",
                 syncNow: "Nu synchroniseren",
                 synced: "Up-to-date",
                 publish: "Publiceren naar bibliotheek",

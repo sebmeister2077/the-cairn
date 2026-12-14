@@ -563,11 +563,14 @@ async def install(
 @router.delete("/groupings/library/{grouping_id}/install")
 async def uninstall(
     grouping_id: str,
+    request: Request,
     background_tasks: BackgroundTasks,
-    ctx: dict = Depends(require_active_user),
+    info: dict = Depends(verify_api_key_info),
 ) -> dict:
     _ensure_enabled()
-    kid = _key_id_for(ctx["key"])
+    # Mirrors `install`: any valid key can subscribe (no account row needed),
+    # so the same key must be able to remove its own install row.
+    kid = _key_id_for(request.headers.get("X-API-Key", ""))
     author = lib.remove_install(grouping_id, kid)
     if author:
         background_tasks.add_task(lib.recompute_reputation, author)

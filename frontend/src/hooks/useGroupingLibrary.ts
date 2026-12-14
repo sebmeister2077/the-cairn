@@ -84,6 +84,11 @@ export function useGroupingSubscriptions(enabled = true): UseQueryResult<Library
     });
 }
 
+/** Subscriptions the user can actually sync (deprecated ones have no Sync button). */
+export function countPendingUpdates(subs: readonly LibrarySubscription[] | undefined): number {
+    return (subs ?? []).filter((s) => s.has_update && s.status !== "deprecated").length;
+}
+
 /**
  * Mutations for the library. Each invalidates the relevant query keys so the
  * browse list / subscription badges refresh after a write. Returns thin async

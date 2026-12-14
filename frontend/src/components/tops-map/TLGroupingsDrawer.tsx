@@ -1,9 +1,8 @@
 import { useEffect, useMemo, useRef, useState } from "react";
-import { Database, Download, Globe, Plus, Upload } from "lucide-react";
+import { CircleHelp, Database, Download, Globe, Plus, Upload } from "lucide-react";
 
 import type { WorldLineSegment } from "@/components/tops-map-viewer/MapViewer";
 import { Button } from "@/components/ui/button";
-import { Badge } from "@/components/ui/badge";
 import { ConfirmDialog } from "@/components/ui/confirm-dialog";
 import {
   Dialog,
@@ -21,6 +20,7 @@ import {
   SheetHeader,
   SheetTitle,
 } from "@/components/ui/sheet";
+import { cn } from "@/lib/helpers/utils";
 import {
   parseImport,
   serializeForExport,
@@ -28,7 +28,14 @@ import {
   type TLGrouping,
   type UseTLGroupingsResult,
 } from "@/lib/routing/tl-groupings";
-import { useGroupingSubscriptions } from "@/hooks/useGroupingLibrary";
+import {
+  GUIDE_HIGHLIGHT_CLASS,
+  guideTargetForStep,
+  hasSeenTLGroupingsGuide,
+  markTLGroupingsGuideSeen,
+  type TLGroupingsGuideTarget,
+} from "@/lib/routing/tl-groupings-guide";
+import { countPendingUpdates, useGroupingSubscriptions } from "@/hooks/useGroupingLibrary";
 import { useAppDispatch, useAppSelector } from "@/store/hooks";
 import { consumeDialogStateSnapshot } from "@/store/slices/topsMapPreview";
 import { setStoredConsent } from "@/lib/helpers/consent";
@@ -37,8 +44,18 @@ import { GroupingLibraryDialog } from "./library/GroupingLibraryDialog";
 import { PublishGroupingDialog } from "./library/PublishGroupingDialog";
 import { MarkGroupingElkDialog } from "./MarkGroupingElkDialog";
 import { TLGroupingListItem } from "./TLGroupingListItem";
+import { TLGroupingsGuide } from "./TLGroupingsGuide";
+import viewModeAllImg from "@/assets/Guides/TLGroupings/ViewModeAll.webp";
+import viewModeFilterImg from "@/assets/Guides/TLGroupings/ViewModeOnlySelected.webp";
+import viewModeHighlightImg from "@/assets/Guides/TLGroupings/ViewModeHighlightSelected.webp";
 
 export type TLGroupingsViewMode = "all" | "filter" | "highlight";
+
+const VIEW_MODE_PREVIEWS: Record<TLGroupingsViewMode, string> = {
+  all: viewModeAllImg,
+  filter: viewModeFilterImg,
+  highlight: viewModeHighlightImg,
+};
 
 interface TLGroupingsDrawerProps {
   open: boolean;
@@ -127,10 +144,35 @@ export function TLGroupingsDrawer({
   // Surface a badge on the library button when any subscribed grouping has an
   // upstream update. Only queried while signed in.
   const subscriptions = useGroupingSubscriptions(signedIn && open);
-  const updateCount = useMemo(
-    () => (subscriptions.data ?? []).filter((s) => s.has_update).length,
-    [subscriptions.data],
-  );
+  const updateCount = countPendingUpdates(subscriptions.data);
+
+  // First-open guide, remembered per account. Re-evaluated whenever the drawer
+  // opens, storage consent is granted inside it, or the account changes.
+  const [guideStep, setGuideStep] = useState<number | null>(null);
+  const guideCheckKey = open && storageConsented ? apiKey : null;
+  const [prevGuideCheckKey, setPrevGuideCheckKey] = useState<string | null>(null);
+  if (guideCheckKey !== prevGuideCheckKey) {
+    setPrevGuideCheckKey(guideCheckKey);
+    if (guideCheckKey !== null && !hasSeenTLGroupingsGuide(guideCheckKey)) setGuideStep(0);
+  }
+  const guideTarget = guideTargetForStep(guideStep);
+  const highlightIf = (target: TLGroupingsGuideTarget) =>
+    guideTarget === target ? GUIDE_HIGHLIGHT_CLASS : undefined;
+
+  function closeGuide() {
+    setGuideStep(null);
+    markTLGroupingsGuideSeen(apiKey);
+  }
+
+  // Bring the control the current guide step talks about into view.
+  const scrollAreaRef = useRef<HTMLDivElement>(null);
+  useEffect(() => {
+    if (!guideTarget) return;
+    const el = scrollAreaRef.current?.parentElement?.querySelector(
+      `[data-guide-target="${guideTarget}"]`,
+    );
+    el?.scrollIntoView({ block: "nearest", behavior: "smooth" });
+  }, [guideTarget]);
 
   // Set of canonical TLIds present in the currently-loaded geojson, used to
   // surface "(N missing)" indicators when a grouping references TLs that no
@@ -191,7 +233,22 @@ export function TLGroupingsDrawer({
       <Sheet open={open} onOpenChange={onOpenChange}>
         <SheetContent>
           <SheetHeader>
-            <SheetTitle>{t("topsMap.groupingsDrawer.title")}</SheetTitle>
+            <div className="flex items-center gap-1">
+              <SheetTitle>{t("topsMap.groupingsDrawer.title")}</SheetTitle>
+              {storageConsented && guideStep === null && (
+                <Button
+                  type="button"
+                  variant="ghost"
+                  size="icon-xs"
+                  className="text-muted-foreground"
+                  onClick={() => setGuideStep(0)}
+                  title={t("topsMap.groupingsDrawer.guide.open")}
+                  aria-label={t("topsMap.groupingsDrawer.guide.open")}
+                >
+                  <CircleHelp />
+                </Button>
+              )}
+            </div>
             <SheetDescription>{t("topsMap.groupingsDrawer.description")}</SheetDescription>
           </SheetHeader>
 
@@ -218,112 +275,201 @@ export function TLGroupingsDrawer({
             </div>
           ) : (
             <>
-              <div className="flex flex-col gap-1">
-                <Label className="text-xs uppercase tracking-wide text-muted-foreground">
-                  {t("topsMap.groupingsDrawer.viewMode")}
-                </Label>
-                <div className="inline-flex w-full overflow-hidden rounded-md border">
-                  {(
-                    [
-                      { value: "all", label: t("topsMap.groupingsDrawer.modes.all") },
-                      { value: "filter", label: t("topsMap.groupingsDrawer.modes.filter") },
-                      { value: "highlight", label: t("topsMap.groupingsDrawer.modes.highlight") },
-                    ] as const
-                  ).map((opt) => {
-                    const active = viewMode === opt.value;
-                    return (
-                      <button
-                        key={opt.value}
-                        type="button"
-                        onClick={() => onViewModeChange(opt.value)}
-                        className={`flex-1 px-2 py-1.5 text-xs transition-colors cursor-pointer ${
-                          active ? "bg-primary text-primary-foreground" : "hover:bg-muted"
-                        }`}
-                      >
-                        {opt.label}
-                      </button>
-                    );
-                  })}
-                </div>
-                <p className="text-[11px] text-muted-foreground">
-                  {viewMode === "all" && t("topsMap.groupingsDrawer.modeHelp.all")}
-                  {viewMode === "filter" && t("topsMap.groupingsDrawer.modeHelp.filter")}
-                  {viewMode === "highlight" && t("topsMap.groupingsDrawer.modeHelp.highlight")}
-                </p>
-              </div>
+              {guideStep !== null && (
+                <TLGroupingsGuide
+                  step={guideStep}
+                  onStepChange={setGuideStep}
+                  onClose={closeGuide}
+                />
+              )}
 
-              <div className="flex items-center gap-2">
-                <Button type="button" size="sm" variant="outline" onClick={handleImportClick}>
-                  <Download className="size-4 mr-1" /> {t("topsMap.groupingsDrawer.import")}
-                </Button>
+              <div
+                ref={scrollAreaRef}
+                className="-mx-4 flex min-h-0 flex-1 flex-col gap-4 overflow-y-auto px-4 py-1"
+              >
+                <div
+                  data-guide-target="viewMode"
+                  className={cn("flex flex-col gap-1.5", highlightIf("viewMode"))}
+                >
+                  <Label
+                    id="tl-groupings-view-mode-label"
+                    className="text-xs uppercase tracking-wide text-muted-foreground"
+                  >
+                    {t("topsMap.groupingsDrawer.viewMode")}
+                  </Label>
+                  <p className="text-xs text-muted-foreground">
+                    {t("topsMap.groupingsDrawer.viewModeHint")}
+                  </p>
+                  <div
+                    role="radiogroup"
+                    aria-labelledby="tl-groupings-view-mode-label"
+                    aria-describedby="tl-groupings-view-mode-help"
+                    className="grid grid-cols-3 gap-2"
+                  >
+                    {(["all", "filter", "highlight"] as const).map((mode) => {
+                      const active = viewMode === mode;
+                      return (
+                        <button
+                          key={mode}
+                          type="button"
+                          role="radio"
+                          aria-checked={active}
+                          onClick={() => onViewModeChange(mode)}
+                          className={`flex flex-col overflow-hidden rounded-md border text-left transition-colors cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring ${
+                            active
+                              ? "border-primary ring-2 ring-primary"
+                              : "opacity-80 hover:opacity-100 hover:border-foreground/40"
+                          }`}
+                        >
+                          <img
+                            src={VIEW_MODE_PREVIEWS[mode]}
+                            alt=""
+                            aria-hidden
+                            width={256}
+                            height={256}
+                            loading="lazy"
+                            className="aspect-square w-full object-cover"
+                          />
+                          <span
+                            className={`flex flex-1 items-center justify-center px-1.5 py-1 text-center text-xs font-medium leading-tight ${
+                              active ? "bg-primary text-primary-foreground" : "bg-muted"
+                            }`}
+                          >
+                            {t(`topsMap.groupingsDrawer.modes.${mode}`)}
+                          </span>
+                        </button>
+                      );
+                    })}
+                  </div>
+                  <p id="tl-groupings-view-mode-help" className="text-xs text-muted-foreground">
+                    {t(`topsMap.groupingsDrawer.modeHelp.${viewMode}`)}
+                  </p>
+                  {viewMode !== "all" && activeGroupingIds.size === 0 && (
+                    <p className="text-xs text-amber-600 dark:text-amber-400">
+                      {t("topsMap.groupingsDrawer.noActiveGroupingHint")}
+                    </p>
+                  )}
+                </div>
+
+                <div
+                  data-guide-target="files"
+                  className={cn("flex flex-col gap-1.5", highlightIf("files"))}
+                >
+                  <Label className="text-xs uppercase tracking-wide text-muted-foreground">
+                    {t("topsMap.groupingsDrawer.filesTitle")}
+                  </Label>
+                  <div className="flex items-center gap-2">
+                    <Button type="button" size="sm" variant="outline" onClick={handleImportClick}>
+                      <Upload className="size-4 mr-1" /> {t("topsMap.groupingsDrawer.import")}
+                    </Button>
+                    <Button
+                      type="button"
+                      size="sm"
+                      variant="outline"
+                      onClick={handleExport}
+                      disabled={groupings.length === 0}
+                    >
+                      <Download className="size-4 mr-1" /> {t("topsMap.groupingsDrawer.export")}
+                    </Button>
+                    <input
+                      ref={fileInputRef}
+                      type="file"
+                      accept="application/json"
+                      hidden
+                      onChange={handleFileChange}
+                    />
+                  </div>
+                  <p className="text-xs text-muted-foreground">
+                    {t("topsMap.groupingsDrawer.filesHelp")}
+                  </p>
+                  {importError && <p className="text-xs text-destructive">{importError}</p>}
+                </div>
+
                 <Button
                   type="button"
-                  size="sm"
+                  size="lg"
                   variant="outline"
-                  onClick={handleExport}
-                  disabled={groupings.length === 0}
+                  data-guide-target="library"
+                  className={cn(
+                    "w-full shrink-0",
+                    updateCount > 0 && "border-amber-500/70 bg-amber-500/5",
+                    highlightIf("library"),
+                  )}
+                  onClick={() => setLibraryOpen(true)}
                 >
-                  <Upload className="size-4 mr-1" /> {t("topsMap.groupingsDrawer.export")}
+                  <Globe className="size-4 mr-1" />
+                  {t("topsMap.groupingsDrawer.library.browse")}
+                  {updateCount > 0 && (
+                    <span className="ml-auto inline-flex items-center gap-1.5 rounded-full bg-amber-500 px-2 py-0.5 text-xs font-semibold text-white">
+                      <span className="relative flex size-2" aria-hidden>
+                        <span className="absolute inline-flex size-full animate-ping rounded-full bg-white opacity-75" />
+                        <span className="relative inline-flex size-2 rounded-full bg-white" />
+                      </span>
+                      {t("topsMap.groupingsDrawer.library.updatesCount", { count: updateCount })}
+                    </span>
+                  )}
                 </Button>
-                <input
-                  ref={fileInputRef}
-                  type="file"
-                  accept="application/json"
-                  hidden
-                  onChange={handleFileChange}
-                />
-              </div>
-              {importError && <p className="text-xs text-destructive">{importError}</p>}
 
-              <Button
-                type="button"
-                size="sm"
-                variant="outline"
-                className="relative"
-                onClick={() => setLibraryOpen(true)}
-              >
-                <Globe className="size-4 mr-1" />
-                {t("topsMap.groupingsDrawer.library.browse")}
-                {updateCount > 0 && (
-                  <Badge className="ml-2" variant="default">
-                    {updateCount}
-                  </Badge>
-                )}
-              </Button>
+                <div className="flex flex-col">
+                  {groupings.length === 0 && (
+                    <div className="rounded-md border border-dashed p-6 text-center text-sm text-muted-foreground">
+                      {t("topsMap.groupingsDrawer.empty")}
+                    </div>
+                  )}
 
-              <div className="flex-1 overflow-y-auto -mx-4 px-4">
-                {groupings.length === 0 && (
-                  <div className="rounded-md border border-dashed p-6 text-center text-sm text-muted-foreground">
-                    {t("topsMap.groupingsDrawer.empty")}
-                  </div>
-                )}
-
-                <ul className="flex flex-col gap-2">
-                  {groupings.map((g) => (
-                    <TLGroupingListItem
-                      key={g.id}
-                      grouping={g}
-                      isActive={activeGroupingIds.has(g.id)}
-                      isEditing={editingGroupingId === g.id}
-                      loadedTLIdSet={loadedTLIdSet}
-                      signedIn={signedIn}
-                      allSegments={allSegments}
-                      onToggleActive={onToggleActive}
-                      onStartEditing={onStartEditing}
-                      onStopEditing={onStopEditing}
-                      onRename={renameGrouping}
-                      onSetColor={setColor}
-                      onRequestDelete={setConfirmDelete}
-                      onRequestPublish={setPublishTarget}
-                      onRequestMarkElk={setMarkElkTarget}
-                    />
-                  ))}
-                </ul>
+                  <ul className="flex flex-col gap-2">
+                    {groupings.map((g) => (
+                      <TLGroupingListItem
+                        key={g.id}
+                        grouping={g}
+                        isActive={activeGroupingIds.has(g.id)}
+                        isEditing={editingGroupingId === g.id}
+                        loadedTLIdSet={loadedTLIdSet}
+                        signedIn={signedIn}
+                        allSegments={allSegments}
+                        onToggleActive={onToggleActive}
+                        onStartEditing={onStartEditing}
+                        onStopEditing={onStopEditing}
+                        onRename={renameGrouping}
+                        onSetColor={setColor}
+                        onRequestDelete={setConfirmDelete}
+                        onRequestPublish={setPublishTarget}
+                        onRequestMarkElk={setMarkElkTarget}
+                      />
+                    ))}
+                  </ul>
+                </div>
               </div>
 
-              <Button type="button" onClick={handleCreate}>
-                <Plus className="size-4 mr-1" /> {t("topsMap.groupingsDrawer.newGrouping")}
-              </Button>
+              <div className="flex shrink-0 flex-col gap-2">
+                <div className="text-xs text-muted-foreground">
+                  <p className="font-medium text-foreground">
+                    {t("topsMap.groupingsDrawer.waysTitle")}
+                  </p>
+                  <ul className="mt-1 flex list-disc flex-col gap-0.5 pl-4">
+                    <li>
+                      <Trans
+                        path="topsMap.groupingsDrawer.waysScratch"
+                        components={{ strong: <strong className="text-foreground" /> }}
+                      />
+                    </li>
+                    <li>
+                      <Trans
+                        path="topsMap.groupingsDrawer.waysLibrary"
+                        components={{ strong: <strong className="text-foreground" /> }}
+                      />
+                    </li>
+                  </ul>
+                </div>
+                <Button
+                  type="button"
+                  data-guide-target="newGrouping"
+                  className={cn(highlightIf("newGrouping"))}
+                  onClick={handleCreate}
+                >
+                  <Plus className="size-4 mr-1" /> {t("topsMap.groupingsDrawer.newGrouping")}
+                </Button>
+              </div>
             </>
           )}
         </SheetContent>
@@ -381,6 +527,8 @@ export function TLGroupingsDrawer({
         onOpenChange={setLibraryOpen}
         store={store}
         isAdmin={isAdmin}
+        signedIn={signedIn}
+        initialTab={updateCount > 0 ? "subscriptions" : "browse"}
       />
 
       <PublishGroupingDialog

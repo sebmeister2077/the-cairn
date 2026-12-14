@@ -1391,18 +1391,55 @@ const fr = {
             "title": "Regroupements de TL favoris",
             "description": "Enregistrez des ensembles de translocateurs qui vous intéressent et réduisez l'encombrement sur la carte. Stocké localement dans ce navigateur.",
             "viewMode": "Mode d'affichage",
+            "viewModeHint": "Choisissez comment les regroupements cochés ci-dessous modifient les TLs affichés sur la carte.",
             "modes": {
                 "all": "Tous les TLs",
                 "filter": "Seulement les sélectionnés",
                 "highlight": "Mettre en évidence les sélectionnés"
             },
             "modeHelp": {
-                "all": "Les regroupements n'ont aucun effet sur ce qui est affiché.",
-                "filter": "Seuls les TLs dans les regroupements actifs sont affichés.",
-                "highlight": "Tous les TLs sont affichés ; les favoris sont mis en évidence."
+                "all": "Tous les TLs sont affichés dans le violet habituel. Vos regroupements sont ignorés.",
+                "filter": "Seuls les TLs des regroupements cochés sont affichés, chacun dans la couleur de son regroupement. Les TLs partagés par plusieurs regroupements cochés apparaissent en blanc. Tous les autres sont masqués.",
+                "highlight": "Tous les TLs restent affichés, mais ceux des regroupements cochés sont dessinés par-dessus en blanc vif pour que vous puissiez les suivre."
             },
-            "import": "Importer",
-            "export": "Exporter",
+            "noActiveGroupingHint": "Cochez au moins un regroupement ci-dessous ; en attendant, la carte affiche tous les TLs comme d'habitude.",
+            "import": "Importer un fichier",
+            "export": "Exporter vers un fichier",
+            "filesTitle": "Sauvegarde et partage",
+            "filesHelp": "Exporter télécharge tous vos regroupements dans un seul fichier .json : une sauvegarde, ou un moyen de les transférer vers un autre navigateur ou de les partager avec un ami. Importer recharge ce fichier.",
+            "waysTitle": "Deux façons d'obtenir un regroupement :",
+            "waysScratch": "<strong>Nouveau regroupement</strong> : créez le vôtre en cliquant sur des TLs sur la carte.",
+            "waysLibrary": "<strong>Bibliothèque communautaire</strong> : forkez (votre propre copie modifiable) ou abonnez-vous (reste synchronisé avec les mises à jour de l'auteur) à un regroupement partagé par d'autres joueurs.",
+            "guide": {
+                "open": "Afficher le guide des regroupements",
+                "progress": "{current}/{total}",
+                "skip": "Passer le guide",
+                "back": "Retour",
+                "next": "Suivant",
+                "done": "Compris",
+                "steps": {
+                    "intro": {
+                        "title": "Que sont les regroupements de TL ?",
+                        "body": "Des ensembles nommés de translocateurs qui vous intéressent, par ex. la chaîne de TLs vers votre base. Ils permettent de n'afficher que les TLs que vous utilisez vraiment."
+                    },
+                    "create": {
+                        "title": "Créez le vôtre",
+                        "body": "Cliquez sur Nouveau regroupement, puis cliquez sur des TLs sur la carte pour les ajouter ou les retirer. Cliquez sur Arrêter la modification quand vous avez fini."
+                    },
+                    "show": {
+                        "title": "Affichez-les sur la carte",
+                        "body": "Cochez la case à côté d'un regroupement, puis choisissez ici un mode d'affichage : seulement vos TLs, ou les mettre en évidence par-dessus tous les autres."
+                    },
+                    "library": {
+                        "title": "Utilisez ceux des autres",
+                        "body": "La bibliothèque communautaire contient des regroupements partagés par d'autres joueurs. Fork = votre propre copie modifiable. Abonnement = une copie en lecture seule qui reçoit les mises à jour de l'auteur."
+                    },
+                    "files": {
+                        "title": "Sauvegardez ou transférez-les",
+                        "body": "Les regroupements ne sont stockés que dans ce navigateur. Exportez-les dans un fichier pour en garder une sauvegarde, et importez ce fichier dans un autre navigateur."
+                    }
+                }
+            },
             "invalidImport": "Ce fichier n'est pas un export de regroupements de TL valide.",
             "empty": "Aucun regroupement pour le moment. Créez-en un et cliquez sur les TLs sur la carte pour les ajouter.",
             "activateGrouping": "Activer le regroupement {name}",
@@ -1481,6 +1518,19 @@ const fr = {
                 "installedSubscribe": "Abonné — ajouté à vos regroupements.",
                 "publishedIndicator": "Publié dans la bibliothèque.",
                 "updateAvailable": "Mise à jour disponible (v{version})",
+                "updatesCount": {
+                    "one": "{count} mise à jour",
+                    "few": "{count} mises à jour",
+                    "many": "{count} mises à jour",
+                    "other": "{count} mises à jour"
+                },
+                "updatesBanner": {
+                    "one": "{count} de vos abonnements a une mise à jour. Synchronisez-le dans l'onglet Abonnements.",
+                    "few": "{count} de vos abonnements ont des mises à jour. Synchronisez-les dans l'onglet Abonnements.",
+                    "many": "{count} de vos abonnements ont des mises à jour. Synchronisez-les dans l'onglet Abonnements.",
+                    "other": "{count} de vos abonnements ont des mises à jour. Synchronisez-les dans l'onglet Abonnements."
+                },
+                "openSubscriptions": "Ouvrir les abonnements",
                 "syncNow": "Synchroniser maintenant",
                 "synced": "À jour",
                 "publish": "Publier dans la bibliothèque",

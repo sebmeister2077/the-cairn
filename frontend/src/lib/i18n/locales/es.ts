@@ -1390,18 +1390,55 @@ const es = {
             "title": "Agrupaciones favoritas de TLs",
             "description": "Guarda conjuntos de translocadores que te interesan y reduce el desorden en el mapa. Almacenado localmente en este navegador.",
             "viewMode": "Modo de vista",
+            "viewModeHint": "Elige cómo las agrupaciones que marques abajo cambian los TLs dibujados en el mapa.",
             "modes": {
                 "all": "Todos los TLs",
                 "filter": "Solo seleccionados",
                 "highlight": "Resaltar seleccionados"
             },
             "modeHelp": {
-                "all": "Las agrupaciones no afectan lo que se dibuja.",
-                "filter": "Solo se renderizan los TLs en las agrupaciones activas.",
-                "highlight": "Todos los TLs se renderizan; las agrupaciones favoritas se enfatizan."
+                "all": "Todos los TLs se dibujan en el morado habitual. Tus agrupaciones se ignoran.",
+                "filter": "Solo se dibujan los TLs de las agrupaciones marcadas, cada uno con el color de su agrupación. Los TLs compartidos por varias agrupaciones marcadas se ven en blanco. El resto se oculta.",
+                "highlight": "Se siguen dibujando todos los TLs, pero los de las agrupaciones marcadas se dibujan encima en blanco brillante para que puedas seguirlos."
             },
-            "import": "Importar",
-            "export": "Exportar",
+            "noActiveGroupingHint": "Marca al menos una agrupación abajo; mientras tanto, el mapa muestra todos los TLs como siempre.",
+            "import": "Importar archivo",
+            "export": "Exportar a archivo",
+            "filesTitle": "Copia de seguridad y compartir",
+            "filesHelp": "Exportar descarga todas tus agrupaciones en un único archivo .json: una copia de seguridad o una forma de pasarlas a otro navegador o compartirlas con un amigo. Importar vuelve a cargar ese archivo.",
+            "waysTitle": "Dos formas de conseguir una agrupación:",
+            "waysScratch": "<strong>Nueva agrupación</strong>: crea la tuya haciendo clic en TLs del mapa.",
+            "waysLibrary": "<strong>Biblioteca de la comunidad</strong>: haz un fork (tu propia copia editable) o suscríbete (se mantiene al día con las actualizaciones del autor) a una compartida por otros jugadores.",
+            "guide": {
+                "open": "Mostrar la guía de agrupaciones",
+                "progress": "{current}/{total}",
+                "skip": "Saltar guía",
+                "back": "Atrás",
+                "next": "Siguiente",
+                "done": "Entendido",
+                "steps": {
+                    "intro": {
+                        "title": "¿Qué son las agrupaciones de TL?",
+                        "body": "Conjuntos con nombre de los translocadores que te importan, p. ej. la cadena de TLs hasta tu base. Úsalas para dejar en el mapa solo los TLs que realmente usas."
+                    },
+                    "create": {
+                        "title": "Crea la tuya",
+                        "body": "Pulsa Nueva agrupación y haz clic en TLs del mapa para añadirlos o quitarlos. Pulsa Dejar de editar cuando termines."
+                    },
+                    "show": {
+                        "title": "Muéstralas en el mapa",
+                        "body": "Marca la casilla junto a una agrupación y elige aquí un modo de vista: mostrar solo tus TLs o resaltarlos sobre todos los demás."
+                    },
+                    "library": {
+                        "title": "Usa las de otros",
+                        "body": "La biblioteca de la comunidad tiene agrupaciones compartidas por otros jugadores. Fork = tu propia copia editable. Suscribirse = una copia de solo lectura que recibe las actualizaciones del autor."
+                    },
+                    "files": {
+                        "title": "Guárdalas o muévelas",
+                        "body": "Las agrupaciones solo viven en este navegador. Expórtalas a un archivo como copia de seguridad e importa ese archivo en otro navegador."
+                    }
+                }
+            },
             "invalidImport": "Ese archivo no es una exportación válida de agrupaciones de TL.",
             "empty": "Aún no hay agrupaciones. Crea una y haz clic en los TLs en el mapa para agregarlos.",
             "activateGrouping": "Activar agrupación {name}",
@@ -1480,6 +1517,19 @@ const es = {
                 "installedSubscribe": "Suscrito — añadida a tus agrupaciones.",
                 "publishedIndicator": "Publicada en la biblioteca.",
                 "updateAvailable": "Actualización disponible (v{version})",
+                "updatesCount": {
+                    "one": "{count} actualización",
+                    "few": "{count} actualizaciones",
+                    "many": "{count} actualizaciones",
+                    "other": "{count} actualizaciones"
+                },
+                "updatesBanner": {
+                    "one": "{count} de tus suscripciones tiene una actualización. Sincronízala en la pestaña Suscripciones.",
+                    "few": "{count} de tus suscripciones tienen actualizaciones. Sincronízalas en la pestaña Suscripciones.",
+                    "many": "{count} de tus suscripciones tienen actualizaciones. Sincronízalas en la pestaña Suscripciones.",
+                    "other": "{count} de tus suscripciones tienen actualizaciones. Sincronízalas en la pestaña Suscripciones."
+                },
+                "openSubscriptions": "Abrir suscripciones",
                 "syncNow": "Sincronizar ahora",
                 "synced": "Actualizada",
                 "publish": "Publicar en la biblioteca",
