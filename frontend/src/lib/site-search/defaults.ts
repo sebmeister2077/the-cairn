@@ -20,6 +20,7 @@ export const SITE_CONDITION_GROUPS: ReadonlyArray<{ group: string; kinds: SiteCo
     { group: "neighbours", kinds: ["claimDistance", "claimDensity"] },
     { group: "trade", kinds: ["traders", "traderClaims"] },
     { group: "travel", kinds: ["tlTravel", "spawnDistance", "anchors"] },
+    { group: "vegetation", kinds: ["forestation"] },
 ];
 
 export function defaultCondition(kind: SiteConditionKind): SiteCondition {
@@ -60,6 +61,8 @@ export function defaultCondition(kind: SiteConditionKind): SiteCondition {
             return { ...base, kind, min: null, max: 20000 };
         case "anchors":
             return { ...base, kind, mode: "any", metric: "distance", maxDistance: 2000, maxMinutes: 10 };
+        case "forestation":
+            return { ...base, kind, min: 20, max: 70, woods: [] };
     }
 }
 
@@ -178,6 +181,10 @@ export function normalizeCondition(raw: unknown): SiteCondition | null {
     if (kind === "rapids") {
         if (out.mode !== "reach") out.mode = "radius";
         out.minElevation = Math.round(num(out.minElevation, 110, 0, 255));
+    }
+    if (kind === "forestation") {
+        if (out.min != null) out.min = num(out.min, 0, 0, 100);
+        if (out.max != null) out.max = num(out.max, 100, 0, 100);
     }
     return out as unknown as SiteCondition;
 }

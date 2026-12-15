@@ -1653,6 +1653,7 @@ _MAP_LAYER_IDS = [
     "climate",
     "temporal_stability",
     "elevation",
+    "vegetation",
     "auction_heatmap",
 ]
 

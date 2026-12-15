@@ -9,6 +9,13 @@ import { useAppDispatch } from "@/store/hooks";
 import { removeSiteCondition, updateSiteCondition } from "@/store/slices/siteSearch";
 import { Choice, NumberField, RangeFields } from "./fields";
 import { CONDITION_ICONS, formatKm2, rockLabel } from "./meta";
+import { getVegetationLegend } from "@/lib/vegetation/loader";
+import { useVegetationLabels } from "../vegetationLabels";
+
+/** Woods offered by the forestation condition (rare ones < 0.1 % of trees left out), most common first. */
+const VEGETATION_WOODS = getVegetationLegend()
+  .woods.filter((w) => w.share >= 0.001)
+  .sort((a, b) => b.share - a.share);
 
 interface ConditionCardProps {
   condition: SiteCondition;
@@ -28,6 +35,7 @@ const COST_CLASS = {
 
 export function ConditionCard({ condition, anchorsCount, rockLegend, traderColors, estimate, actualAreaKm2 }: ConditionCardProps) {
   const { t } = useTranslation();
+  const vegetationLabels = useVegetationLabels();
   const dispatch = useAppDispatch();
   const update = (patch: Partial<SiteCondition>) => dispatch(updateSiteCondition({ id: condition.id, patch }));
   const Icon = CONDITION_ICONS[condition.kind];
@@ -312,6 +320,39 @@ export function ConditionCard({ condition, anchorsCount, rockLegend, traderColor
         </div>
       );
       break;
+    case "forestation": {
+      const chosen = new Set(condition.woods);
+      body = (
+        <div className="space-y-2">
+          {range(t("siteSearch.units.percent"), 1, [0, 100])}
+          <span className="text-[10px] uppercase tracking-wide text-muted-foreground">{t("siteSearch.fields.woods")}</span>
+          <div className="flex flex-wrap gap-1">
+            {VEGETATION_WOODS.map((w) => {
+              const active = chosen.has(w.code);
+              return (
+                <button
+                  key={w.code}
+                  type="button"
+                  aria-pressed={active}
+                  onClick={() =>
+                    update({ woods: active ? condition.woods.filter((x) => x !== w.code) : [...condition.woods, w.code] })
+                  }
+                  className={cn(
+                    "cursor-pointer rounded-full border px-2 py-0.5 text-xs transition-colors",
+                    active ? "bg-foreground text-background" : "bg-background",
+                  )}
+                  style={{ borderColor: w.color }}
+                >
+                  <span aria-hidden className="mr-1 inline-block size-2 rounded-full align-middle" style={{ backgroundColor: w.color }} />
+                  {vegetationLabels.wood(w.code)}
+                </button>
+              );
+            })}
+          </div>
+        </div>
+      );
+      break;
+    }
   }
 
   return (

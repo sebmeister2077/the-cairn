@@ -30,6 +30,7 @@ export type LayerId =
     | "climate"
     | "temporal_stability"
     | "elevation"
+    | "vegetation"
     | "auction_heatmap";
 
 export const LAYER_IDS: LayerId[] = [
@@ -42,6 +43,7 @@ export const LAYER_IDS: LayerId[] = [
     "climate",
     "temporal_stability",
     "elevation",
+    "vegetation",
     "auction_heatmap",
 ];
 

@@ -106,6 +106,15 @@ export interface RockData {
     codes: string[];
 }
 
+export interface VegetationData {
+    /** Mean trees per chunk × 4 per grid cell (raster R). */
+    trees4: Uint8Array;
+    /** Dominant wood index + 1 per grid cell (0 = no trees; raster G). */
+    wood: Uint8Array;
+    /** Wood codes, index = G − 1. */
+    woods: string[];
+}
+
 export class DatasetStore {
     points: SitePointSets = {};
 
@@ -120,6 +129,7 @@ export class DatasetStore {
     /** Min stability byte (value / 1.5 × 255) per cell, per Y slice. */
     readonly stability = new Map<number, Uint8Array>();
     oceans: OceansData | null = null;
+    vegetation: VegetationData | null = null;
 
     private readonly pending = new Map<string, Promise<void>>();
     private readonly derived = new Map<string, DerivedEntry>();
@@ -130,6 +140,7 @@ export class DatasetStore {
         if (id === "elevationFine") return this.elevFine != null;
         if (id === "rock") return this.rock != null;
         if (id === "oceans") return this.oceans != null;
+        if (id === "vegetation") return this.vegetation != null;
         if (id.startsWith("climate:")) return this.climate.has(id.slice(8) as ClimateLayerKind);
         if (id.startsWith("stability:")) return this.stability.has(Number(id.slice(10)));
         return false;
@@ -141,6 +152,7 @@ export class DatasetStore {
         if (id === "elevationFine") return manifest.elevationFine?.approxBytes ?? 0;
         if (id === "rock") return manifest.rock?.approxBytes ?? 0;
         if (id === "oceans") return manifest.oceans?.approxBytes ?? 0;
+        if (id === "vegetation") return manifest.vegetation?.approxBytes ?? 0;
         if (id.startsWith("climate:")) return manifest.climate[id.slice(8) as ClimateLayerKind]?.approxBytes ?? 0;
         if (id.startsWith("stability:")) {
             const y = Number(id.slice(10));
@@ -154,6 +166,7 @@ export class DatasetStore {
         if (id === "elevationFine") return manifest.elevationFine != null;
         if (id === "rock") return manifest.rock != null;
         if (id === "oceans") return manifest.oceans != null;
+        if (id === "vegetation") return manifest.vegetation != null;
         if (id.startsWith("climate:")) return manifest.climate[id.slice(8) as ClimateLayerKind] != null;
         if (id.startsWith("stability:")) return manifest.stability.some((s) => s.y === Number(id.slice(10)));
         return false;
@@ -271,6 +284,19 @@ export class DatasetStore {
             const img = await this.fetchDecode(id, src.url, ctx);
             const ch = img.channels;
             this.stability.set(y, resampleToGrid(img, src.world, new Uint8Array(GRID_CELLS), (p) => img.samples[p * ch]));
+            return;
+        }
+        if (id === "vegetation") {
+            const src = manifest.vegetation;
+            if (!src) throw new Error("Vegetation data unavailable");
+            const img = await this.fetchDecode(id, src.url, ctx);
+            const ch = img.channels;
+            const s = img.samples;
+            this.vegetation = {
+                trees4: resampleToGrid(img, src.world, new Uint8Array(GRID_CELLS), (p) => s[p * ch]),
+                wood: resampleToGrid(img, src.world, new Uint8Array(GRID_CELLS), (p) => s[p * ch + 1]),
+                woods: src.woods,
+            };
             return;
         }
         if (id === "oceans") {

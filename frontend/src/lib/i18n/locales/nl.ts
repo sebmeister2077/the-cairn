@@ -1923,6 +1923,7 @@ const nl = {
             neighbours: "Buren",
             trade: "Handel",
             travel: "Reizen",
+            vegetation: "Vegetatie",
         },
         kinds: {
             elevation: "Hoogte",
@@ -1942,6 +1943,7 @@ const nl = {
             tlTravel: "Reistijd vanaf spawn",
             spawnDistance: "Afstand tot spawn",
             anchors: "Bij mijn locaties",
+            forestation: "Bebossing",
         },
         hints: {
             elevation: "Oppervlakte-Y van het terrein (zeeniveau is 110).",
@@ -1962,6 +1964,8 @@ const nl = {
             tlTravel: "Lopen plus translocator-sprongen, hetzelfde model als de routeplanner.",
             spawnDistance: "Afstand in rechte lijn.",
             anchors: "Gebruikt de locaties hieronder.",
+            forestation:
+                "Gemiddelde voorspelde bebossing van elke cel van 100 blokken, op dezelfde schaal als de laag Bossen. Niet verfijnd onder 100 blokken.",
         },
         remove: "Voorwaarde verwijderen",
         toggle: "Voorwaarde inschakelen",
@@ -2000,6 +2004,7 @@ const nl = {
             anchorsAll: "Bij allemaal",
             noAnchors: "Voeg locaties toe bij “Mijn locaties” hieronder.",
             noRocks: "Kies minstens één gesteente.",
+            woods: "Dominante houtsoort (niets gekozen = elke)",
         },
         levels: {
             low: "Laag",
@@ -2104,6 +2109,7 @@ const nl = {
             anchorDistance: "{value} b van mijn locatie",
             coastDistance: "kust {value} b",
             flatness: "Δ{value} Y",
+            forestation: "{value}% bos",
         },
         warnings: {
             fineSkipped: "De overeenkomst is erg groot, dus is die niet verfijnd onder cellen van 100 blokken.",

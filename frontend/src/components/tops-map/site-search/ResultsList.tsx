@@ -7,6 +7,7 @@ import type { SiteCandidate, SiteCandidateMetrics } from "@/lib/site-search/type
 import { useAppDispatch } from "@/store/hooks";
 import { setRouteFocusRequest } from "@/store/slices/routePlanner";
 import { formatKm2, rockLabel } from "./meta";
+import { useVegetationLabels } from "../vegetationLabels";
 
 /** Y used in waypoint commands when the surface height is unknown. */
 const FALLBACK_WAYPOINT_Y = 120;
@@ -29,11 +30,14 @@ const METRIC_ORDER: MetricKey[] = [
   "anchorDistance",
   "coastDistance",
   "flatness",
+  "forestation",
+  "wood",
   "spawnDistance",
 ];
 
 function MetricChips({ m }: { m: SiteCandidateMetrics }) {
   const { t } = useTranslation();
+  const labels = useVegetationLabels();
   const chips: string[] = [];
   for (const key of METRIC_ORDER) {
     const v = m[key];
@@ -83,6 +87,12 @@ function MetricChips({ m }: { m: SiteCandidateMetrics }) {
         break;
       case "flatness":
         chips.push(t("siteSearch.metrics.flatness", { value: v }));
+        break;
+      case "forestation":
+        chips.push(t("siteSearch.metrics.forestation", { value: v }));
+        break;
+      case "wood":
+        chips.push(labels.wood(v as string));
         break;
       case "spawnDistance":
         chips.push(t("siteSearch.metrics.spawnDistance", { value: (v as number).toLocaleString() }));

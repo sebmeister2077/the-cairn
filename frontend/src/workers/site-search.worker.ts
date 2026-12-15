@@ -72,7 +72,7 @@ function updatePoints(sets: SitePointSets): void {
 }
 
 function isLight(id: string): boolean {
-    return id === "elevation" || id === "rock" || id === "oceans" || id.startsWith("climate:");
+    return id === "elevation" || id === "rock" || id === "oceans" || id === "vegetation" || id.startsWith("climate:");
 }
 
 function handleEstimate(requestId: number, settings: SiteSearchSettings, manifest: SiteSearchManifest): void {

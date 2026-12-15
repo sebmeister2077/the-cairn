@@ -26,6 +26,7 @@ step by step and returns a match mask plus ranked candidate spots.
 | Trader claims | `map-features.traderclaims.json` (26 MB, ~56k volumes → dedup centres) | points | = every area a trader *can* exist; no type |
 | Traders | traders GeoJSON (`useOverlayData.ts`), 9 `trader_type`s | points | Z flipped in GeoJSON parse |
 | TL network | `useActiveTranslocators` + `lib/routing/tl-routing.ts` (`buildTLGraph`, **`dijkstraAllFrom`**, KD tree, walk speed 7, TL penalty 15 s) | graph | spawn claim radius 500 |
+| Vegetation (forests) | bundled `assets/Vegetation/<base>/<base>.v100.png` (2000², 100 b/px): R = mean trees per chunk × 4, G = dominant wood + 1 | raster | Seed-predicted (Vegetation Exporter); `lib/vegetation/`; see [vegetation-exporter-format.md](./vegetation-exporter-format.md) |
 
 - World extent: 200k × 200k blocks centred on spawn (raster origin 412000 abs). Viewer coords are spawn-relative.
 - Rendering precedent: worker → RGBA → `encodePng` (`lib/tops-map-view/png.ts`, canvas-free, works in workers) → blob URL → `ClimateOverlayLayer` (bounds + url) inside `overlayRenderAbove` of `WebCartographerMapViewer`. Points go via `overlayPoints` (`WorldPointMarker`), and focus via `focusPoint`. Map picking uses `cursorMode="pick"` + `onWorldClick`.
@@ -76,6 +77,14 @@ Travel
 16. **TL travel time from spawn** ≤ T minutes (walk + TL penalties; uses route-planner walk speed / TL penalty settings).
 17. **Spawn distance** (straight line) in [min, max].
 18. **Anchors**: user-pasted or map-picked coordinates (with labels), mode "any" / "all", and limit = within D blocks **or** within T minutes of travel via TLs.
+
+Vegetation (added after the plan)
+
+19. **Forestation**: the mean predicted forestation % of the 100-block cell in [min, max], where
+    forestation = min(100, trees per chunk × 100 / 20). Optionally, the cell's dominant wood
+    must be one of the selected woods.
+    - It is coarse-only: the fine 33-block pass reuses the cell value.
+    - Example: 20–70 % together with TL travel time, unclaimed, and elevation.
 
 ## Engine design (`frontend/src/lib/site-search/`, pure TS, worker-safe)
 - **Active set**: a `Uint32Array` of cell indices. Each step reads only survivors and writes a compacted array, so the work per step shrinks as the area shrinks.
@@ -196,6 +205,8 @@ Travel
 | Redux slice | `frontend/src/store/slices/siteSearch.ts` |
 | UI (panel, condition cards, anchors, results, map layer) | `frontend/src/components/tops-map/site-search/` |
 | Stability search loader | `frontend/src/lib/stability/search-loader.ts` |
+| Vegetation loader / decode (forestation condition dataset) | `frontend/src/lib/vegetation/` |
+| Vegetation rasters (bundled) | `tools/prepare-vegetation-export/prepare_vegetation_export.py` |
 | Stability search export (from display slices) | `tools/prepare-stability-search/prepare_stability_search.py` |
 | Fine height map | `tools/prepare-rapids-export/prepare_rapids_export.py` (`--fine-px`, `--fine-only`) |
 | In-game stability search export | `vintagestory-temporalstability-exporter`: `/exporttempstabilitysearch` |
@@ -220,6 +231,14 @@ Travel
   Y 10–250.
 - **i18n** lives in a top-level `siteSearch` namespace, not `topsMap.siteSearch`.
 - **Presets**: Rapids farmer, Remote hermit, Trade hub, Underground base, Farmstead.
+- **Forestation** (Vegetation group) was added later, from the Vegetation Exporter's
+  seed-predicted forests:
+  - The dataset `vegetation` is the bundled 100-block `v100.png` (no R2 upload).
+  - It is fetched lazily, prefetched as a "light" dataset after an estimate, and cached in the
+    worker.
+  - Its priors come from the legend's forestation histogram and dominant-wood cell counts.
+  - The step is tier 1 and coarse-only.
+  - Candidates report `forestation` (%) and `wood`.
 - **Panels**: the site search, route planner and sailboat planner share the right edge, so opening
   one closes the others.
 

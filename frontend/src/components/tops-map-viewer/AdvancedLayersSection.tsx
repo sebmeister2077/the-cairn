@@ -16,13 +16,17 @@ import { ClimateHoverReadout } from "@/components/tops-map/ClimateHoverReadout";
 import { TemporalStabilityPanel } from "@/components/tops-map/TemporalStabilityPanel";
 import { ElevationPanel } from "@/components/tops-map/ElevationPanel";
 import { ElevationHoverReadout } from "@/components/tops-map/ElevationHoverReadout";
+import { VegetationPanel } from "@/components/tops-map/VegetationPanel";
+import { VegetationHoverReadout } from "@/components/tops-map/VegetationHoverReadout";
 import { WorldDataIcon } from "@/components/tops-map/WorldDataIcon";
 import { OCEANS_TOTAL_COUNT } from "@/components/tops-map/FullScreenOverlay";
 import type { useRockStrataOverlay } from "@/hooks/useRockStrataOverlay";
 import type { ClimateSampleResult, useClimateOverlay } from "@/hooks/useClimateOverlay";
 import type { useTemporalStabilityOverlay } from "@/hooks/useTemporalStabilityOverlay";
 import type { useElevationOverlay } from "@/hooks/useElevationOverlay";
+import type { useVegetationOverlay } from "@/hooks/useVegetationOverlay";
 import type { ElevationSample } from "@/lib/elevation/types";
+import type { VegetationSample } from "@/lib/vegetation/types";
 import { useTranslation } from "@/lib/i18n";
 
 interface AdvancedLayersSectionProps {
@@ -72,6 +76,11 @@ interface AdvancedLayersSectionProps {
   elevationVisible: boolean;
   elevationHoverCoords: { x: number; z: number } | null;
   elevationHoverSample: ElevationSample | null;
+  vegetationStatus: ReturnType<typeof useVegetationOverlay>["status"];
+  vegetationError: ReturnType<typeof useVegetationOverlay>["error"];
+  vegetationVisible: boolean;
+  vegetationHoverCoords: { x: number; z: number } | null;
+  vegetationHoverSample: VegetationSample | null;
   /** "Find a location" multi-criteria search panel. */
   siteSearchOpen: boolean;
   onToggleSiteSearch: () => void;
@@ -125,6 +134,11 @@ export const AdvancedLayersSection = memo(function AdvancedLayersSection({
   elevationVisible,
   elevationHoverCoords,
   elevationHoverSample,
+  vegetationStatus,
+  vegetationError,
+  vegetationVisible,
+  vegetationHoverCoords,
+  vegetationHoverSample,
   siteSearchOpen,
   onToggleSiteSearch,
 }: AdvancedLayersSectionProps) {
@@ -194,6 +208,7 @@ export const AdvancedLayersSection = memo(function AdvancedLayersSection({
         />
       )}
       {usingWebCartographer && <ElevationPanel status={elevationStatus} error={elevationError} />}
+      {usingWebCartographer && <VegetationPanel status={vegetationStatus} error={vegetationError} />}
       {climateVisible && (
         <ClimateHoverReadout
           hoverCoords={climateHoverCoords}
@@ -204,6 +219,9 @@ export const AdvancedLayersSection = memo(function AdvancedLayersSection({
       )}
       {usingWebCartographer && elevationVisible && (
         <ElevationHoverReadout hoverCoords={elevationHoverCoords} sample={elevationHoverSample} />
+      )}
+      {usingWebCartographer && vegetationVisible && (
+        <VegetationHoverReadout hoverCoords={vegetationHoverCoords} sample={vegetationHoverSample} />
       )}
       <AuctionHeatmapControl
         layer={auctionLayer}

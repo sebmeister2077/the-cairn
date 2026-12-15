@@ -54,6 +54,14 @@ under these prefixes:
 | `auction/` | Auction House data | `lib/market/auction.ts` |
 | root `*.geojson` / `*.json` | Landmarks, translocators, traders, trader-claim types/empties, elk-walkable edges | `lib/helpers/api.ts` |
 
+Not every world-data raster is on R2. The climate layers and the **vegetation (Forests)** rasters
+are small enough to bundle with the frontend: Vite emits them as hashed assets from
+`frontend/src/assets/Climate/` and `frontend/src/assets/Vegetation/<base>/`.
+
+- The vegetation files total about 18 MB: the wood-type `.webp`, the site-search `.v100.png` and
+  the species `.v100b.png`. See [Vegetation Exporter format](./vegetation-exporter-format.md).
+- They need no upload. Refreshing them is a commit.
+
 To check an upload is live, request the file at `https://cdn.the-cairn.com/<key>`. For local
 dev, set `VITE_PUBLIC_BUCKET_ORIGIN=https://cdn.the-cairn.com` in `frontend/.env.local`. An older
 `pub-….r2.dev` address does not serve the current uploads.

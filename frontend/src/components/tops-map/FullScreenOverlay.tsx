@@ -68,6 +68,7 @@ import { HomePositionControls } from "./HomePositionControls";
 import { ClimateControlsPanel } from "./ClimateControlsPanel";
 import { TemporalStabilityPanel } from "./TemporalStabilityPanel";
 import { ElevationPanel } from "./ElevationPanel";
+import { VegetationPanel } from "./VegetationPanel";
 import { PlayerClaimsControl } from "./PlayerClaimsControl";
 import { RapidsControl } from "./RapidsControl";
 import { CollapsibleSection } from "./CollapsibleSection";
@@ -121,6 +122,9 @@ type FullscreenControlsOverlayProps = {
   /** Elevation overlay status pill (loading / error). */
   elevationStatus: "idle" | "loading" | "ready" | "error";
   elevationError: string | null;
+  /** Vegetation (forest) overlay status pill (loading / error). */
+  vegetationStatus: "idle" | "loading" | "ready" | "error";
+  vegetationError: string | null;
 };
 
 /**
@@ -168,6 +172,8 @@ export function FullscreenControlsOverlay({
   stabilityError,
   elevationStatus,
   elevationError,
+  vegetationStatus,
+  vegetationError,
 }: FullscreenControlsOverlayProps) {
   const { t } = useTranslation();
   const dispatch = useAppDispatch();
@@ -862,6 +868,11 @@ export function FullscreenControlsOverlay({
               className={cn(!showAdvancedMapOptions && "hidden", !usingWebCartographer && "hidden")}
             >
               <ElevationPanel status={elevationStatus} error={elevationError} />
+            </div>
+            <div
+              className={cn(!showAdvancedMapOptions && "hidden", !usingWebCartographer && "hidden")}
+            >
+              <VegetationPanel status={vegetationStatus} error={vegetationError} />
             </div>
           </CollapsibleSection>
         )}

@@ -59,6 +59,14 @@ export function useMapLayerTelemetry(auctionLayer: AuctionLayer): void {
     const elevationBandMax = useAppSelector((s) => s.mapView.elevationBandMax);
     const elevationOpacity = useAppSelector((s) => s.mapView.elevationOpacity);
 
+    const vegetationEnabled = useAppSelector((s) => s.mapView.vegetationEnabled);
+    const vegetationMode = useAppSelector((s) => s.mapView.vegetationMode);
+    const vegetationFilterEnabled = useAppSelector((s) => s.mapView.vegetationFilterEnabled);
+    const vegetationMin = useAppSelector((s) => s.mapView.vegetationMin);
+    const vegetationMax = useAppSelector((s) => s.mapView.vegetationMax);
+    const vegetationWoods = useAppSelector((s) => s.mapView.vegetationWoods);
+    const vegetationOpacity = useAppSelector((s) => s.mapView.vegetationOpacity);
+
     const auctionHeatmapOpacity = useAppSelector((s) => s.mapView.auctionHeatmapOpacity);
 
     const state = useMemo<AdvancedLayersState>(
@@ -113,6 +121,19 @@ export function useMapLayerTelemetry(auctionLayer: AuctionLayer): void {
                       }
                     : { mode: elevationMode, opacity: elevationOpacity }) as LayerSettings,
             },
+            vegetation: {
+                enabled: vegetationEnabled,
+                settings: (vegetationFilterEnabled
+                    ? {
+                          mode: vegetationMode,
+                          filter: true,
+                          min: vegetationMin,
+                          max: vegetationMax,
+                          woodCount: vegetationWoods.length,
+                          opacity: vegetationOpacity,
+                      }
+                    : { mode: vegetationMode, filter: false, opacity: vegetationOpacity }) as LayerSettings,
+            },
             auction_heatmap: {
                 enabled: auctionLayer !== "off",
                 settings: { layer: auctionLayer, opacity: auctionHeatmapOpacity },
@@ -148,6 +169,13 @@ export function useMapLayerTelemetry(auctionLayer: AuctionLayer): void {
             elevationBandMin,
             elevationBandMax,
             elevationOpacity,
+            vegetationEnabled,
+            vegetationMode,
+            vegetationFilterEnabled,
+            vegetationMin,
+            vegetationMax,
+            vegetationWoods,
+            vegetationOpacity,
             auctionLayer,
             auctionHeatmapOpacity,
         ],

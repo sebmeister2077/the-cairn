@@ -6,6 +6,7 @@ import {
   Pickaxe,
   Store,
   Thermometer,
+  Trees,
   Unlink,
   Waves,
   WavesArrowDown,
@@ -24,6 +25,7 @@ const WORLD_DATA_ICONS = {
   climate: Thermometer,
   stability: Hourglass,
   elevation: Mountain,
+  vegetation: Trees,
 } satisfies Record<string, LucideIcon>;
 
 export type WorldDataLayer = keyof typeof WORLD_DATA_ICONS;

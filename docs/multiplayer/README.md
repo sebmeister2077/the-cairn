@@ -16,6 +16,7 @@ This folder is the operational reference. Other pages explain what each frontend
 | [TOPS Map](./tops-map.md) | The shared community map — multi-resolution chunked cache, presigned URLs, partial regeneration, overlays |
 | [Site search ("Find a location")](./site-search.md) | Multi-criteria location search on the TOPS map — conditions, worker engine, cancellation, run-time estimate, data exports, deployment |
 | [Rapids Exporter formats](./rapids-exporter-format.md) | File formats of the seed-generated rapids list and terrain height map (Rapids Exporter mod), coordinate conventions, how they relate to the recorded `map-features.rapids.json` |
+| [Vegetation Exporter format](./vegetation-exporter-format.md) | Seed-predicted forests (trees per chunk, wood types): source export, prepared rasters, channel encodings, the forestation % definition, the Forests overlay and the site-search condition |
 | [Groupings Library](./groupings-library.md) | Community sharing of TL groupings — publish, fork/subscribe, upvotes, tags, reputation, version history, moderation |
 | [Storage & data flow](./storage-and-data-flow.md) | Where each blob lives (R2 vs Supabase vs game client), why it's split that way |
 

@@ -9,6 +9,7 @@
 import { adjustRainfallNormForY, adjustTemperatureForY } from "@/lib/climate/altitude";
 import { rapidReach } from "@/lib/rapids/reach";
 import { TRADER_TYPES } from "@/lib/tops-map-view/trader-types";
+import { forestationFromRaw } from "@/lib/vegetation/decode";
 import type { DatasetStore, LoadContext, RasterDatasetId } from "./datasets";
 import {
     CountSAT,
@@ -620,7 +621,76 @@ export function createStep(cond: SiteCondition, env: StepEnv): SiteStep {
 
         case "anchors":
             return cond.metric === "travel" ? createAnchorTravelStep(cond, env) : createAnchorDistanceStep(cond, env);
+
+        case "forestation":
+            return createForestationStep(cond, env);
     }
+}
+
+/** Selectivity prior from the legend histograms (range share × wood share). */
+function forestationPrior(cond: Extract<SiteCondition, { kind: "forestation" }>, manifest: SiteSearchManifest): number {
+    const veg = manifest.vegetation;
+    if (!veg) return 0.3;
+    const hist = veg.forestationHistogram;
+    const lo = Math.max(0, Math.ceil(cond.min ?? 0));
+    const hi = Math.min(hist.length - 1, Math.floor(cond.max ?? 100));
+    let inRangeCells = 0;
+    for (let i = lo; i <= hi; i++) inRangeCells += hist[i];
+    let woodShare = 1;
+    if (cond.woods.length > 0) {
+        const keep = new Set(cond.woods);
+        let n = 0;
+        veg.woods.forEach((code, i) => {
+            if (keep.has(code)) n += veg.dominantWoodCells[i] ?? 0;
+        });
+        woodShare = n / Math.max(1, veg.cells);
+    }
+    return Math.max(0.002, (inRangeCells / Math.max(1, veg.cells)) * woodShare);
+}
+
+/** Forestation is only known per 100-block cell, so the fine pass reuses the cell value. */
+function createForestationStep(cond: Extract<SiteCondition, { kind: "forestation" }>, env: StepEnv): SiteStep {
+    const { store } = env;
+    // Allowed raster G values (dominant wood + 1; 0 = no trees, only allowed without a wood filter).
+    const woodOk = new Uint8Array(256);
+    const bindWoods = () => {
+        const codes = store.vegetation?.woods ?? env.manifest.vegetation?.woods ?? [];
+        if (cond.woods.length === 0) {
+            woodOk.fill(1);
+            return;
+        }
+        const keep = new Set(cond.woods);
+        woodOk.fill(0);
+        codes.forEach((code, i) => {
+            if (keep.has(code)) woodOk[i + 1] = 1;
+        });
+    };
+    bindWoods();
+    const value = (c: number) => forestationFromRaw(store.vegetation!.trees4[c]);
+    const pass = (c: number) => woodOk[store.vegetation!.wood[c]] === 1 && inRange(value(c), cond.min, cond.max);
+    return {
+        cond,
+        tier: 1,
+        refines: false,
+        usesFineElevation: false,
+        datasets: () => ["vegetation"],
+        pointSets: [],
+        prepKey: noPrep,
+        prior: () => forestationPrior(cond, env.manifest),
+        prepare: async () => {
+            await ensureAll(env, ["vegetation"]);
+            bindWoods();
+        },
+        ready: () => store.vegetation != null,
+        coarse: pass,
+        fine: (_x, _z, c) => pass(c),
+        describe: (_x, _z, c, _fi, m) => {
+            const v = store.vegetation;
+            if (!v) return;
+            m.forestation = Math.round(value(c));
+            if (v.wood[c] > 0) m.wood = v.woods[v.wood[c] - 1];
+        },
+    };
 }
 
 type RapidsSet = NonNullable<SitePointSets["rapids"]>;

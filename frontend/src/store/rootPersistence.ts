@@ -54,6 +54,10 @@ function clampHeight(v: unknown, fallback: number): number {
         : fallback;
 }
 
+function clampPercent(v: unknown, fallback: number): number {
+    return typeof v === "number" && Number.isFinite(v) ? Math.max(0, Math.min(100, Math.round(v))) : fallback;
+}
+
 export const PERSIST_KEY = "vsw:state:v1";
 const ENVELOPE_VERSION = 1;
 
@@ -197,6 +201,14 @@ const NORMALIZE_ON_READ: {
             elevationBandMin: clampHeight(merged.elevationBandMin, RAPID_MIN_Y),
             elevationBandMax: clampHeight(merged.elevationBandMax, ELEVATION_Y_MAX),
             elevationOpacity: clampUnit(merged.elevationOpacity, 0.7),
+            vegetationMode: merged.vegetationMode === "density" ? "density" : "wood",
+            vegetationFilterEnabled: merged.vegetationFilterEnabled === true,
+            vegetationMin: clampPercent(merged.vegetationMin, 20),
+            vegetationMax: clampPercent(merged.vegetationMax, 70),
+            vegetationWoods: Array.isArray(merged.vegetationWoods)
+                ? merged.vegetationWoods.filter((w): w is string => typeof w === "string").slice(0, 32)
+                : [],
+            vegetationOpacity: clampUnit(merged.vegetationOpacity, 0.8),
         };
     },
     // Same defensive merge for the admin Usage filters slice: the `pages`

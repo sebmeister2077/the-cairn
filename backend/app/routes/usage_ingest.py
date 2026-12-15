@@ -83,6 +83,7 @@ _LAYER_IDS = frozenset(
         "climate",
         "temporal_stability",
         "elevation",
+        "vegetation",
         "auction_heatmap",
     }
 )

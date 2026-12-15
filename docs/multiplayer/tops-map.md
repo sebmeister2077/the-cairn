@@ -192,6 +192,38 @@ The "show local radius only" filter (`TL_FILTER_CENTER = (2250, 12500)`, `TL_FIL
 
 The selected landmark/translocator and search input also drive `MapViewer`'s focus point, which pans the canvas to the selected feature.
 
+### World-data rasters: Forests (vegetation)
+
+**Where:** World data → **Forests** (WebCartographer + advanced options).
+
+**What it shows:** forests predicted from the world seed by the Vegetation Exporter mod. These are
+the expected trees per 32×32 chunk, not scanned from the map, so player-cut trees, lakes and
+structures aren't reflected.
+
+**How it behaves:**
+
+- It is in the same one-raster-at-a-time group as climate, rock strata, temporal stability and
+  elevation. Enabling one turns the others off.
+
+**Views and controls:**
+
+- **Wood type**: the bundled 64-block WebP. Color = dominant wood, opacity = trees per chunk.
+- **Density**: the green trees-per-chunk ramp, rendered from the 100-block search raster in the
+  threshold worker.
+- **Filter by forestation**: masks the search raster to a forestation % range. Presets: open land,
+  sparse, woodland 20–70, dense.
+  - Forestation = min(100, trees per chunk × 100 / 20).
+  - In-range cells keep their wood or density color, in-range open land is pale wheat, and the
+    rest is dimmed.
+- **Wood chips**: the legend, sorted by share, doubles as a multi-select wood filter.
+- **Hover readout**: trees per chunk, forestation %, dominant wood, top species (≥ share), and
+  forest cover (chunks with 10+ trees).
+
+**Persistence:** the state lives in the `mapView` slice (`vegetation*` fields) and is persisted.
+
+Formats, the forestation definition and the refresh steps are in
+[vegetation-exporter-format.md](./vegetation-exporter-format.md).
+
 ### Favorite TL groupings (local-only)
 
 A user-facing way to deal with the "too many TLs cluttering the map" problem without having to ship server-side preferences. Users build named **groupings** of translocators and either filter the map down to only those TLs or highlight them while still rendering the rest.

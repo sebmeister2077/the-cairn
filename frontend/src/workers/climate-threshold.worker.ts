@@ -10,7 +10,10 @@
  * it on the main thread stalls the map ~20 ms on slower devices.
  */
 
-export type ThresholdDecode = "temp" | "unit" | "height";
+import { forestationFromRaw, treesFromRaw } from "@/lib/vegetation/decode";
+
+/** `forestation`: vegetation search raster, forestation % from R (see lib/vegetation). */
+export type ThresholdDecode = "temp" | "unit" | "height" | "forestation";
 
 /** RGB triple, components 0..255. */
 export type RgbTriple = [number, number, number];
@@ -37,7 +40,23 @@ export type ThresholdOp =
      *  bundled color asset for unit-range layers like geoactivity, where
      *  the actual data distribution is heavily skewed and the bundled
      *  color anchors waste most of the visible range on near-zero pixels. */
-    | { kind: "colorize"; stops: ColorStop[] };
+    | { kind: "colorize"; stops: ColorStop[] }
+    /** Vegetation range filter (decode `forestation`). Pass iff forestation %
+     *  is in [lo, hi] and `woodAllowed[G]` is 1 (G = dominant wood + 1, 0 = no
+     *  trees). Passing pixels are coloured by wood (`woodRgb[G]`) or by the
+     *  density ramp at the mean trees per chunk, with alpha ≥ `minAlpha`;
+     *  passing open land (< 0.5 trees) gets `openRgb` (null = transparent). */
+    | {
+        kind: "vegetation";
+        lo: number;
+        hi: number;
+        woodAllowed: number[];
+        woodRgb: RgbTriple[];
+        colorBy: "wood" | "density";
+        ramp: Array<{ value: number; rgb: RgbTriple; alpha: number }>;
+        openRgb: RgbTriple | null;
+        minAlpha: number;
+    };
 
 export interface ThresholdRequest {
     requestId: number;
@@ -66,6 +85,7 @@ function decodeFn(kind: ThresholdDecode): (r: number, g: number) => number {
     if (kind === "temp") return (r, g) => (r * 256 + g) / 200 - 100;
     // 8-bit greyscale terrain height (elevation overlay): Y = R.
     if (kind === "height") return (r) => r;
+    if (kind === "forestation") return (r) => forestationFromRaw(r);
     return (r, g) => (r * 256 + g) / 65535;
 }
 
@@ -89,9 +109,72 @@ function passes(value: number, op: ThresholdOp): boolean {
             // dispatched via the dual-buffer branch in the message handler.
             return false;
         case "colorize":
-            // Same — `colorize` runs in its own branch and never goes
+        case "vegetation":
+            // Same — these run in their own branches and never go
             // through this filter helper.
             return false;
+    }
+}
+
+/** Alpha of passing open land (< 0.5 trees per chunk) in the vegetation filter. */
+const VEGETATION_OPEN_ALPHA = 120;
+
+function vegetationMask(
+    src: Uint8ClampedArray,
+    out: Uint8ClampedArray,
+    len: number,
+    op: Extract<ThresholdOp, { kind: "vegetation" }>,
+    outsideAlpha: number,
+): void {
+    const ramp = op.ramp;
+    for (let i = 0; i < len; i++) {
+        const o = i * 4;
+        const r = src[o];
+        const g = src[o + 1];
+        const f = forestationFromRaw(r);
+        if (f < op.lo || f > op.hi || op.woodAllowed[g] !== 1) {
+            out[o] = 0;
+            out[o + 1] = 0;
+            out[o + 2] = 0;
+            out[o + 3] = outsideAlpha;
+            continue;
+        }
+        const trees = treesFromRaw(r);
+        if (trees < 0.5 || g === 0) {
+            const open = op.openRgb;
+            out[o] = open ? open[0] : 0;
+            out[o + 1] = open ? open[1] : 0;
+            out[o + 2] = open ? open[2] : 0;
+            out[o + 3] = open ? VEGETATION_OPEN_ALPHA : 0;
+            continue;
+        }
+        if (op.colorBy === "wood") {
+            const rgb = op.woodRgb[g] ?? [0, 0, 0];
+            out[o] = rgb[0];
+            out[o + 1] = rgb[1];
+            out[o + 2] = rgb[2];
+            // The exporter's forest-overlay opacity (full at 100 % forestation).
+            out[o + 3] = Math.max(op.minAlpha, 50 + 190 * Math.min(1, f / 100));
+            continue;
+        }
+        const rgb = lerpColor(trees, ramp);
+        let alpha = ramp.length ? ramp[ramp.length - 1].alpha : 255;
+        for (let k = 0; k < ramp.length; k++) {
+            if (trees <= ramp[k].value) {
+                if (k === 0) {
+                    alpha = ramp[0].alpha;
+                } else {
+                    const a = ramp[k - 1];
+                    const span = ramp[k].value - a.value;
+                    alpha = a.alpha + (ramp[k].alpha - a.alpha) * (span > 0 ? (trees - a.value) / span : 0);
+                }
+                break;
+            }
+        }
+        out[o] = rgb[0];
+        out[o + 1] = rgb[1];
+        out[o + 2] = rgb[2];
+        out[o + 3] = Math.max(op.minAlpha, alpha);
     }
 }
 
@@ -172,6 +255,13 @@ self.onmessage = (ev: MessageEvent<ThresholdRequest>) => {
                 out[o + 3] = outsideAlpha;
             }
         }
+        const response: ThresholdResponse = { requestId, rgba: out.buffer };
+        (self as unknown as Worker).postMessage(response, [out.buffer]);
+        return;
+    }
+
+    if (op.kind === "vegetation") {
+        vegetationMask(src, out, len, op, outsideAlpha);
         const response: ThresholdResponse = { requestId, rgba: out.buffer };
         (self as unknown as Worker).postMessage(response, [out.buffer]);
         return;

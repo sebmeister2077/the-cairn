@@ -144,6 +144,8 @@ import { TemporalStabilityOverlayLayer } from "@/components/tops-map/TemporalSta
 import { useTemporalStabilityOverlay } from "@/hooks/useTemporalStabilityOverlay";
 import { useElevationOverlay } from "@/hooks/useElevationOverlay";
 import { ElevationHoverReadout } from "@/components/tops-map/ElevationHoverReadout";
+import { useVegetationOverlay } from "@/hooks/useVegetationOverlay";
+import { VegetationHoverReadout } from "@/components/tops-map/VegetationHoverReadout";
 import { LandmarkManagementCard } from "@/components/tops-map/landmarks/LandmarkManagementCard";
 import { useResourcesOverlay } from "@/hooks/useResourcesOverlay";
 import { useActiveTranslocators } from "@/hooks/useActiveTranslocators";
@@ -560,6 +562,31 @@ export function TOPSMapViewPage() {
     if (!elevationVisible || !climateHoverCoords || !elevationRawReady) return null;
     return elevationSampleAt(climateHoverCoords.x, climateHoverCoords.z);
   }, [elevationVisible, climateHoverCoords, elevationSampleAt, elevationRawReady]);
+
+  // Forest / vegetation overlay (WebCartographer-only, Vegetation Exporter).
+  // Same one-raster-at-a-time group; its hover readout reuses the climate cursor.
+  const vegetationEnabled = useAppSelector((s) => s.mapView.vegetationEnabled);
+  const vegetationMode = useAppSelector((s) => s.mapView.vegetationMode);
+  const vegetationFilterEnabled = useAppSelector((s) => s.mapView.vegetationFilterEnabled);
+  const vegetationMin = useAppSelector((s) => s.mapView.vegetationMin);
+  const vegetationMax = useAppSelector((s) => s.mapView.vegetationMax);
+  const vegetationWoods = useAppSelector((s) => s.mapView.vegetationWoods);
+  const vegetationOpacity = useAppSelector((s) => s.mapView.vegetationOpacity);
+  const vegetationVisible = vegetationEnabled && showAdvancedMapOptions;
+  const vegetationOverlay = useVegetationOverlay({
+    enabled: vegetationVisible,
+    mode: vegetationMode,
+    filterEnabled: vegetationFilterEnabled,
+    min: vegetationMin,
+    max: vegetationMax,
+    woods: vegetationWoods,
+  });
+  const vegetationSampleAt = vegetationOverlay.sampleAt;
+  const vegetationRawReady = vegetationOverlay.rawReady;
+  const vegetationHoverSample = useMemo(() => {
+    if (!vegetationVisible || !climateHoverCoords || !vegetationRawReady) return null;
+    return vegetationSampleAt(climateHoverCoords.x, climateHoverCoords.z);
+  }, [vegetationVisible, climateHoverCoords, vegetationSampleAt, vegetationRawReady]);
 
   // Fullscreen mode (local, not persisted): hides the page chrome and renders
   // the map at viewport size with floating control panels.
@@ -2480,6 +2507,17 @@ export function TOPSMapViewPage() {
                           imageRendering={elevationMode === "relief" ? "auto" : "pixelated"}
                         />
                       ) : null}
+                      {vegetationVisible ? (
+                        <ClimateOverlayLayer
+                          bounds={vegetationOverlay.overlayBounds}
+                          overlayUrl={vegetationOverlay.overlayUrl}
+                          stats={wcStats}
+                          imageWidth={imgNatural.w}
+                          imageHeight={imgNatural.h}
+                          opacity={vegetationOpacity}
+                          imageRendering={vegetationOverlay.imageRendering}
+                        />
+                      ) : null}
                       {auctionActive && auctionSummary ? (
                         <>
                           {showAuctionBuy ? (
@@ -2701,6 +2739,13 @@ export function TOPSMapViewPage() {
                 floating
               />
             )}
+            {isFullscreen && vegetationVisible && usingWebCartographer && (
+              <VegetationHoverReadout
+                hoverCoords={climateHoverCoords}
+                sample={vegetationHoverSample}
+                floating
+              />
+            )}
             {isFullscreen && isAdmin && !areaTool.active && (
               <button
                 type="button"
@@ -2749,6 +2794,8 @@ export function TOPSMapViewPage() {
                 stabilityError={stabilityOverlay.error}
                 elevationStatus={elevationOverlay.status}
                 elevationError={elevationOverlay.error}
+                vegetationStatus={vegetationOverlay.status}
+                vegetationError={vegetationOverlay.error}
               />
             )}
             <MapDrawingUi worldKey={effectiveWcUrl} />
@@ -2844,6 +2891,11 @@ export function TOPSMapViewPage() {
                   elevationVisible={elevationVisible}
                   elevationHoverCoords={elevationVisible ? climateHoverCoords : null}
                   elevationHoverSample={elevationHoverSample}
+                  vegetationStatus={vegetationOverlay.status}
+                  vegetationError={vegetationOverlay.error}
+                  vegetationVisible={vegetationVisible}
+                  vegetationHoverCoords={vegetationVisible ? climateHoverCoords : null}
+                  vegetationHoverSample={vegetationHoverSample}
                   siteSearchOpen={siteSearchOpen}
                   onToggleSiteSearch={toggleSiteSearch}
                 />

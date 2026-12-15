@@ -73,6 +73,7 @@ CONDITION_PARAMS: Dict[str, Dict[str, Any]] = {
     "traderClaims": {"maxDistance": "num"},
     "tlTravel": {"maxMinutes": "num"},
     "spawnDistance": dict(_RANGE),
+    "forestation": {**_RANGE, "woods": "list"},
     "anchors": {
         "mode": {"any", "all"},
         "metric": {"distance", "travel"},

@@ -12,6 +12,12 @@ import {
 } from "@/lib/elevation/loader";
 import { getRockMapSource } from "@/lib/rockstrata/loader";
 import { getStabilitySearchSources } from "@/lib/stability/search-loader";
+import {
+    VEGETATION_SEARCH_APPROX_BYTES,
+    getVegetationLegend,
+    getVegetationSearchUrl,
+    getVegetationSearchWorld,
+} from "@/lib/vegetation/loader";
 import type { RasterGeoref, SiteSearchManifest } from "./types";
 
 const CLIMATE_KINDS: ClimateLayerKind[] = ["tempavg", "tempmin", "tempmax", "rainfall", "geoactivity"];
@@ -40,6 +46,7 @@ async function build(): Promise<SiteSearchManifest> {
     const fineWorld = getElevationFineWorld();
     const rock = getRockMapSource();
     const rootMeta = getClimateRootMeta();
+    const vegLegend = getVegetationLegend();
 
     const manifest: SiteSearchManifest = {
         elevation: elevationUrl
@@ -68,6 +75,15 @@ async function build(): Promise<SiteSearchManifest> {
             : null,
         stability,
         oceans: { url: oceansUrl, approxBytes: 340_000 },
+        vegetation: {
+            url: getVegetationSearchUrl(),
+            world: georef(getVegetationSearchWorld()),
+            approxBytes: VEGETATION_SEARCH_APPROX_BYTES,
+            woods: vegLegend.woods.map((w) => w.code),
+            forestationHistogram: vegLegend.search.forestationHistogram,
+            dominantWoodCells: vegLegend.search.dominantWoodCells,
+            cells: vegLegend.search.cells,
+        },
         climateStats: {},
     };
     for (const kind of CLIMATE_KINDS) {

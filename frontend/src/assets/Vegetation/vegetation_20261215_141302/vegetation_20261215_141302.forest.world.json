@@ -1,0 +1,16 @@
+{
+  "originBlockX": 412000,
+  "originBlockZ": 412000,
+  "blocksPerPixelX": 64.0,
+  "blocksPerPixelZ": 64.0,
+  "widthPx": 3125,
+  "heightPx": 3125,
+  "imagePngRelative": "vegetation_20261215_141302.forest.webp",
+  "rawDecodeFormula": "RGB = legend woods[].color of the tree-weighted dominant wood; A = 50 + 190 * min(1, meanTreesPerChunk / 20) (0 below 0.5 trees per chunk)",
+  "legendRelative": "vegetation_20261215_141302.legend.json",
+  "layer": "forest: dominant wood type, opacity = expected trees per chunk",
+  "seed": 421943594,
+  "sourceBlocksPerPixel": 32.0,
+  "sourceWidthPx": 6250,
+  "generatedUtc": "2026-12-15T12:13:42.9717861+00:00"
+}

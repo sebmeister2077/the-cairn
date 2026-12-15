@@ -1810,7 +1810,8 @@ const fr = {
             "water": "Eau",
             "neighbours": "Voisins",
             "trade": "Commerce",
-            "travel": "Trajet"
+            "travel": "Trajet",
+            "vegetation": "Végétation"
         },
         "kinds": {
             "elevation": "Altitude",
@@ -1829,7 +1830,8 @@ const fr = {
             "traderClaims": "Près d'une revendication de marchand",
             "tlTravel": "Temps de trajet depuis le spawn",
             "spawnDistance": "Distance au spawn",
-            "anchors": "Près de mes lieux"
+            "anchors": "Près de mes lieux",
+            "forestation": "Boisement"
         },
         "hints": {
             "elevation": "Y de la surface du terrain (le niveau de la mer est 110).",
@@ -1848,7 +1850,8 @@ const fr = {
             "traderClaims": "Les revendications de marchands marquent chaque lieu où un marchand peut apparaître (type inconnu).",
             "tlTravel": "Marche plus sauts de translocateur, même modèle que le planificateur d'itinéraire.",
             "spawnDistance": "Distance à vol d'oiseau.",
-            "anchors": "Utilise les lieux listés ci-dessous."
+            "anchors": "Utilise les lieux listés ci-dessous.",
+            "forestation": "Boisement moyen prévu de chaque cellule de 100 blocs, sur la même échelle que la couche Forêts. Pas affiné en dessous de 100 blocs."
         },
         "remove": "Retirer la condition",
         "toggle": "Activer la condition",
@@ -1886,7 +1889,8 @@ const fr = {
             "anchorsAny": "Près de l'un",
             "anchorsAll": "Près de tous",
             "noAnchors": "Ajoutez des lieux dans « Mes lieux » ci-dessous.",
-            "noRocks": "Choisissez au moins une roche."
+            "noRocks": "Choisissez au moins une roche.",
+            "woods": "Bois dominant (aucun = n'importe lequel)"
         },
         "levels": {
             "low": "Faible",
@@ -1990,7 +1994,8 @@ const fr = {
             "spawnDistance": "{value} b du spawn",
             "anchorDistance": "{value} b de mon lieu",
             "coastDistance": "côte {value} b",
-            "flatness": "Δ{value} Y"
+            "flatness": "Δ{value} Y",
+            "forestation": "{value}% forêt"
         },
         "warnings": {
             "fineSkipped": "La correspondance est très grande, elle n'a donc pas été affinée sous les cellules de 100 blocs.",

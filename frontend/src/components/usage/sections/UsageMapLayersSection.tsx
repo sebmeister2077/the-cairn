@@ -58,6 +58,7 @@ const MAP_LAYER_LABELS: Record<string, string> = {
   climate: "Climate",
   temporal_stability: "Temporal stability",
   elevation: "Elevation",
+  vegetation: "Forests",
   auction_heatmap: "Auction heatmap",
 };
 

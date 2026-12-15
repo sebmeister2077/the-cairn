@@ -36,6 +36,7 @@ import {
     RAPID_MIN_Y,
     type ElevationMode,
 } from "@/lib/elevation/types";
+import type { VegetationMode } from "@/lib/vegetation/types";
 
 /** World sea level = the Y the climate rasters are baked at (anchorY in
  *  the export manifest). Default for the altitude readout = no adjustment. */
@@ -322,6 +323,23 @@ export interface MapViewState {
     /** Elevation overlay opacity (0..1). */
     elevationOpacity: number;
     /**
+     * Forest / vegetation overlay (Vegetation Exporter). Same
+     * one-raster-at-a-time group as climate, rock strata, stability and
+     * elevation. WebCartographer + advanced-options only.
+     */
+    vegetationEnabled: boolean;
+    /** "wood" colours by dominant wood type; "density" uses the green ramp. */
+    vegetationMode: VegetationMode;
+    /** Masks the overlay to the forestation % range + wood selection below. */
+    vegetationFilterEnabled: boolean;
+    /** Inclusive forestation % range (0..100) kept while filtering. */
+    vegetationMin: number;
+    vegetationMax: number;
+    /** Wood codes kept while filtering; empty = all woods. */
+    vegetationWoods: string[];
+    /** Vegetation overlay opacity (0..1). */
+    vegetationOpacity: number;
+    /**
      * Auction House "trade density" heatmap overlay intensity (0..1).
      * Drives the overlay opacity via the Intensity slider in
      * {@link AuctionHeatmapControl}. Persisted so the chosen intensity
@@ -482,6 +500,13 @@ export function loadInitialMapViewState(): MapViewState {
         elevationBandMin: RAPID_MIN_Y,
         elevationBandMax: ELEVATION_Y_MAX,
         elevationOpacity: 0.7,
+        vegetationEnabled: false,
+        vegetationMode: "wood",
+        vegetationFilterEnabled: false,
+        vegetationMin: 20,
+        vegetationMax: 70,
+        vegetationWoods: [],
+        vegetationOpacity: 0.8,
         auctionHeatmapOpacity: 0.75,
         showAdvancedMapOptions: true,
         isFullscreen: false,
@@ -637,6 +662,7 @@ export const mapViewSlice = createSlice({
                 state.climateSubToggle = "off";
                 state.stabilityEnabled = false;
                 state.elevationEnabled = false;
+                state.vegetationEnabled = false;
             }
         },
         setRockStrataKind(state, action: PayloadAction<"rock" | "geo">) {
@@ -662,6 +688,7 @@ export const mapViewSlice = createSlice({
                 state.showRockStrata = false;
                 state.stabilityEnabled = false;
                 state.elevationEnabled = false;
+                state.vegetationEnabled = false;
             }
             // Switching away from Temperature clears any temp-only preset so
             // the next activation starts on a clean raster.
@@ -739,6 +766,7 @@ export const mapViewSlice = createSlice({
                 state.climateSubToggle = "off";
                 state.showRockStrata = false;
                 state.elevationEnabled = false;
+                state.vegetationEnabled = false;
             }
         },
         setStabilityYSlice(state, action: PayloadAction<StabilityYSlice>) {
@@ -756,6 +784,7 @@ export const mapViewSlice = createSlice({
                 state.climateSubToggle = "off";
                 state.showRockStrata = false;
                 state.stabilityEnabled = false;
+                state.vegetationEnabled = false;
             }
         },
         setElevationMode(state, action: PayloadAction<ElevationMode>) {
@@ -773,6 +802,44 @@ export const mapViewSlice = createSlice({
             const v = action.payload;
             if (!Number.isFinite(v)) return;
             state.elevationOpacity = Math.max(0, Math.min(1, v));
+        },
+        setVegetationEnabled(state, action: PayloadAction<boolean>) {
+            state.vegetationEnabled = action.payload;
+            // Mutually exclusive with the other raster overlays.
+            if (state.vegetationEnabled) {
+                state.climateSubToggle = "off";
+                state.showRockStrata = false;
+                state.stabilityEnabled = false;
+                state.elevationEnabled = false;
+            }
+        },
+        setVegetationMode(state, action: PayloadAction<VegetationMode>) {
+            state.vegetationMode = action.payload === "density" ? "density" : "wood";
+        },
+        setVegetationFilterEnabled(state, action: PayloadAction<boolean>) {
+            state.vegetationFilterEnabled = action.payload;
+        },
+        setVegetationRange(state, action: PayloadAction<{ min: number; max: number }>) {
+            const { min, max } = action.payload;
+            if (!Number.isFinite(min) || !Number.isFinite(max)) return;
+            state.vegetationMin = Math.max(0, Math.min(100, Math.round(Math.min(min, max))));
+            state.vegetationMax = Math.max(0, Math.min(100, Math.round(Math.max(min, max))));
+        },
+        /** Toggle one wood code in/out of the filter selection (and start filtering). */
+        toggleVegetationWood(state, action: PayloadAction<string>) {
+            const code = action.payload;
+            const idx = state.vegetationWoods.indexOf(code);
+            if (idx >= 0) state.vegetationWoods.splice(idx, 1);
+            else state.vegetationWoods.push(code);
+            if (state.vegetationWoods.length > 0) state.vegetationFilterEnabled = true;
+        },
+        clearVegetationWoods(state) {
+            state.vegetationWoods = [];
+        },
+        setVegetationOpacity(state, action: PayloadAction<number>) {
+            const v = action.payload;
+            if (!Number.isFinite(v)) return;
+            state.vegetationOpacity = Math.max(0, Math.min(1, v));
         },
         setAuctionHeatmapOpacity(state, action: PayloadAction<number>) {
             const v = action.payload;
@@ -928,6 +995,13 @@ export const {
     setElevationMode,
     setElevationBand,
     setElevationOpacity,
+    setVegetationEnabled,
+    setVegetationMode,
+    setVegetationFilterEnabled,
+    setVegetationRange,
+    toggleVegetationWood,
+    clearVegetationWoods,
+    setVegetationOpacity,
     setAuctionHeatmapOpacity,
     setShowAdvancedMapOptions,
     setShowFullscreen,

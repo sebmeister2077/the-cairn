@@ -14,6 +14,7 @@ import {
   Store,
   Tent,
   Thermometer,
+  Trees,
   Users,
   Waves,
   type LucideIcon,
@@ -38,6 +39,7 @@ export const CONDITION_ICONS: Record<SiteConditionKind, LucideIcon> = {
   tlTravel: Route,
   spawnDistance: LocateFixed,
   anchors: MapPin,
+  forestation: Trees,
 };
 
 export function rockLabel(code: string): string {

@@ -1808,7 +1808,8 @@ const es = {
             "water": "Agua",
             "neighbours": "Vecinos",
             "trade": "Comercio",
-            "travel": "Viaje"
+            "travel": "Viaje",
+            "vegetation": "Vegetación"
         },
         "kinds": {
             "elevation": "Altitud",
@@ -1827,7 +1828,8 @@ const es = {
             "traderClaims": "Cerca de un reclamo de comerciante",
             "tlTravel": "Tiempo de viaje desde el spawn",
             "spawnDistance": "Distancia desde el spawn",
-            "anchors": "Cerca de mis ubicaciones"
+            "anchors": "Cerca de mis ubicaciones",
+            "forestation": "Forestación"
         },
         "hints": {
             "elevation": "Y de la superficie del terreno (el nivel del mar es 110).",
@@ -1846,7 +1848,8 @@ const es = {
             "traderClaims": "Los reclamos de comerciante marcan cada lugar donde puede aparecer un comerciante (tipo desconocido).",
             "tlTravel": "A pie más saltos de translocador, mismo modelo que el planificador de rutas.",
             "spawnDistance": "Distancia en línea recta.",
-            "anchors": "Usa las ubicaciones listadas abajo."
+            "anchors": "Usa las ubicaciones listadas abajo.",
+            "forestation": "Forestación media prevista de cada celda de 100 bloques, en la misma escala que la capa Bosques. No se refina por debajo de 100 bloques."
         },
         "remove": "Quitar condición",
         "toggle": "Activar condición",
@@ -1884,7 +1887,8 @@ const es = {
             "anchorsAny": "Cerca de alguna",
             "anchorsAll": "Cerca de todas",
             "noAnchors": "Añade ubicaciones en «Mis ubicaciones» abajo.",
-            "noRocks": "Elige al menos una roca."
+            "noRocks": "Elige al menos una roca.",
+            "woods": "Madera dominante (ninguna = cualquiera)"
         },
         "levels": {
             "low": "Baja",
@@ -1988,7 +1992,8 @@ const es = {
             "spawnDistance": "{value} b del spawn",
             "anchorDistance": "{value} b de mi ubicación",
             "coastDistance": "costa {value} b",
-            "flatness": "Δ{value} Y"
+            "flatness": "Δ{value} Y",
+            "forestation": "{value}% bosque"
         },
         "warnings": {
             "fineSkipped": "La coincidencia es muy grande, así que no se refinó por debajo de celdas de 100 bloques.",

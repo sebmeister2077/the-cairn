@@ -1,0 +1,16 @@
+{
+  "originBlockX": 412000,
+  "originBlockZ": 412000,
+  "blocksPerPixelX": 100.0,
+  "blocksPerPixelZ": 100.0,
+  "widthPx": 2000,
+  "heightPx": 2000,
+  "imagePngRelative": "vegetation_20261215_141302.v100b.png",
+  "rawDecodeFormula": "R = 0 (reserved); dominantTreeSpecies = species[G - 1] (G = 0: none, weighted by trees x dominant share); dominantTreeShare = B / 255 in 5 % steps (lower bound: counts only chunks where it is the dominant species); A = 255.",
+  "legendRelative": "vegetation_20261215_141302.legend.json",
+  "layer": "vegetation hover raster",
+  "seed": 421943594,
+  "sourceBlocksPerPixel": 32.0,
+  "sourceWidthPx": 6250,
+  "generatedUtc": "2026-12-15T12:13:42.9717861+00:00"
+}

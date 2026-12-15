@@ -24,7 +24,8 @@ export type SiteConditionKind =
     | "traderClaims"
     | "tlTravel"
     | "spawnDistance"
-    | "anchors";
+    | "anchors"
+    | "forestation";
 
 interface ConditionBase {
     id: string;
@@ -93,6 +94,13 @@ export type AnchorsCondition = ConditionBase & {
     maxDistance: number;
     maxMinutes: number;
 };
+/**
+ * Mean predicted forestation % of the 100-block cell (0..100, see
+ * lib/vegetation/types.ts `forestationPct`), optionally restricted to cells
+ * whose dominant wood is one of `woods` (empty = any). Coarse-only: the fine
+ * pass reuses the cell value.
+ */
+export type ForestationCondition = ConditionBase & OpenRange & { kind: "forestation"; woods: string[] };
 
 export type SiteCondition =
     | ElevationCondition
@@ -111,7 +119,8 @@ export type SiteCondition =
     | TraderClaimsCondition
     | TLTravelCondition
     | SpawnDistanceCondition
-    | AnchorsCondition;
+    | AnchorsCondition
+    | ForestationCondition;
 
 export interface SiteAnchor {
     id: string;
@@ -207,6 +216,17 @@ export interface SiteSearchManifest {
     rock: (RasterSource & { legend: Array<{ code: string; hexcolor: string; pixelCount: number }> }) | null;
     stability: SiteStabilitySource[];
     oceans: { url: string; approxBytes: number } | null;
+    /** Vegetation search raster (R = trees × 4, G = wood + 1) + legend stats for priors. */
+    vegetation:
+        | (RasterSource & {
+            woods: string[];
+            /** Cells per whole forestation % (0..100). */
+            forestationHistogram: number[];
+            /** Cells per dominant wood (`woods` order). */
+            dominantWoodCells: number[];
+            cells: number;
+        })
+        | null;
     /** Per-layer stats for selectivity priors. */
     climateStats: Partial<Record<ClimateLayerKind, { min: number; avg: number; max: number }>>;
 }
@@ -276,6 +296,10 @@ export interface SiteCandidateMetrics {
     anchorDistance?: number;
     coastDistance?: number;
     flatness?: number;
+    /** Mean forestation % of the cell. */
+    forestation?: number;
+    /** Dominant wood code of the cell. */
+    wood?: string;
 }
 
 export interface SiteCandidate {
@@ -385,6 +409,8 @@ export function isConditionActive(c: SiteCondition, anchors: ReadonlyArray<SiteA
             return c.min != null || c.max != null;
         case "rock":
             return c.codes.length > 0;
+        case "forestation":
+            return c.min != null || c.max != null || c.woods.length > 0;
         case "anchors":
             return anchors.length > 0;
         default:

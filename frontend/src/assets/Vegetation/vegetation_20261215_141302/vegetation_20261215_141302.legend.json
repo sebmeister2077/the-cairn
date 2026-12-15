@@ -1,0 +1,571 @@
+{
+  "generatedUtc": "2026-12-15T12:56:05.060042+00:00",
+  "source": "vegetation_20261215_141302",
+  "sourceGeneratedUtc": "2026-12-15T12:13:45.2084063+00:00",
+  "seed": 421943594,
+  "mode": "terrain",
+  "cellBlocks": 32,
+  "fullForestTreesPerChunk": 20.0,
+  "forestTreesPerChunk": 10.0,
+  "woods": [
+    {
+      "index": 0,
+      "code": "ferntree",
+      "color": "#3CCB6B",
+      "share": 0.0331
+    },
+    {
+      "index": 1,
+      "code": "bamboo",
+      "color": "#9ACD32",
+      "share": 0.0528
+    },
+    {
+      "index": 2,
+      "code": "birch",
+      "color": "#E6C84F",
+      "share": 0.0607
+    },
+    {
+      "index": 3,
+      "code": "oak",
+      "color": "#9C6B30",
+      "share": 0.0277
+    },
+    {
+      "index": 4,
+      "code": "walnut",
+      "color": "#5C3D24",
+      "share": 0.0035
+    },
+    {
+      "index": 5,
+      "code": "maple",
+      "color": "#D9502B",
+      "share": 0.1327
+    },
+    {
+      "index": 6,
+      "code": "pine",
+      "color": "#2F6B3B",
+      "share": 0.3537
+    },
+    {
+      "index": 7,
+      "code": "larch",
+      "color": "#A9BF3A",
+      "share": 0.2358
+    },
+    {
+      "index": 8,
+      "code": "redwood",
+      "color": "#8E2C1F",
+      "share": 0.0439
+    },
+    {
+      "index": 9,
+      "code": "cypress",
+      "color": "#7A9A2E",
+      "share": 0.0002
+    },
+    {
+      "index": 10,
+      "code": "baldcypress",
+      "color": "#4E8C7A",
+      "share": 0.0061
+    },
+    {
+      "index": 11,
+      "code": "acacia",
+      "color": "#C2702A",
+      "share": 0.0231
+    },
+    {
+      "index": 12,
+      "code": "purpleheart",
+      "color": "#7B3F8C",
+      "share": 0.0004
+    },
+    {
+      "index": 13,
+      "code": "ebony",
+      "color": "#3A2E33",
+      "share": 0.0014
+    },
+    {
+      "index": 14,
+      "code": "kapok",
+      "color": "#18A57A",
+      "share": 0.0249
+    }
+  ],
+  "species": [
+    {
+      "index": 0,
+      "code": "ferntree-normal-trunk",
+      "wood": "ferntree",
+      "tree": true,
+      "color": "#3CCB6B",
+      "treeShare": 0.0331
+    },
+    {
+      "index": 1,
+      "code": "bamboo-grown-green",
+      "wood": "bamboo",
+      "tree": true,
+      "color": "#739925",
+      "treeShare": 0.0056
+    },
+    {
+      "index": 2,
+      "code": "bamboo-grown-brown",
+      "wood": "bamboo",
+      "tree": true,
+      "color": "#C0FF3E",
+      "treeShare": 0.0471
+    },
+    {
+      "index": 3,
+      "code": "silverbirch",
+      "wood": "birch",
+      "tree": true,
+      "color": "#AC963B",
+      "treeShare": 0.0343
+    },
+    {
+      "index": 4,
+      "code": "riverbirch",
+      "wood": "birch",
+      "tree": true,
+      "color": "#D2B748",
+      "treeShare": 0.0262
+    },
+    {
+      "index": 5,
+      "code": "himalayanbirch",
+      "wood": "birch",
+      "tree": true,
+      "color": "#F9D855",
+      "treeShare": 0.0002
+    },
+    {
+      "index": 6,
+      "code": "englishoak",
+      "wood": "oak",
+      "tree": true,
+      "color": "#755024",
+      "treeShare": 0.0229
+    },
+    {
+      "index": 7,
+      "code": "walnut",
+      "wood": "walnut",
+      "tree": true,
+      "color": "#5C3D24",
+      "treeShare": 0.0035
+    },
+    {
+      "index": 8,
+      "code": "oldenglishoak",
+      "wood": "oak",
+      "tree": true,
+      "color": "#C3853C",
+      "treeShare": 0.0048
+    },
+    {
+      "index": 9,
+      "code": "crimsonkingmaple",
+      "wood": "maple",
+      "tree": true,
+      "color": "#A23C20",
+      "treeShare": 0.0001
+    },
+    {
+      "index": 10,
+      "code": "sugarmaple",
+      "wood": "maple",
+      "tree": true,
+      "color": "#B84424",
+      "treeShare": 0.1048
+    },
+    {
+      "index": 11,
+      "code": "japanesemaple",
+      "wood": "maple",
+      "tree": true,
+      "color": "#CE4C28",
+      "treeShare": 0.0009
+    },
+    {
+      "index": 12,
+      "code": "norwaymaple",
+      "wood": "maple",
+      "tree": true,
+      "color": "#E3542D",
+      "treeShare": 0.0057
+    },
+    {
+      "index": 13,
+      "code": "mountainmaple",
+      "wood": "maple",
+      "tree": true,
+      "color": "#F95C31",
+      "treeShare": 0.0213
+    },
+    {
+      "index": 14,
+      "code": "scotspine",
+      "wood": "pine",
+      "tree": true,
+      "color": "#23502C",
+      "treeShare": 0.1106
+    },
+    {
+      "index": 15,
+      "code": "larch",
+      "wood": "larch",
+      "tree": true,
+      "color": "#7E8F2B",
+      "treeShare": 0.1763
+    },
+    {
+      "index": 16,
+      "code": "deepforestlarch",
+      "wood": "larch",
+      "tree": true,
+      "color": "#D3EE48",
+      "treeShare": 0.0596
+    },
+    {
+      "index": 17,
+      "code": "bristleconepine",
+      "wood": "pine",
+      "tree": true,
+      "color": "#2B6236",
+      "treeShare": 0.0025
+    },
+    {
+      "index": 18,
+      "code": "mountainpine",
+      "wood": "pine",
+      "tree": true,
+      "color": "#32733F",
+      "treeShare": 0.1499
+    },
+    {
+      "index": 19,
+      "code": "redwoodpine",
+      "wood": "redwood",
+      "tree": true,
+      "color": "#8E2C1F",
+      "treeShare": 0.0439
+    },
+    {
+      "index": 20,
+      "code": "fir",
+      "wood": "pine",
+      "tree": true,
+      "color": "#3A8549",
+      "treeShare": 0.0908
+    },
+    {
+      "index": 21,
+      "code": "greenspirecypress",
+      "wood": "cypress",
+      "tree": true,
+      "color": "#7A9A2E",
+      "treeShare": 0.0002
+    },
+    {
+      "index": 22,
+      "code": "baldcypressswamp",
+      "wood": "baldcypress",
+      "tree": true,
+      "color": "#3A695B",
+      "treeShare": 0.0042
+    },
+    {
+      "index": 23,
+      "code": "baldcypress",
+      "wood": "baldcypress",
+      "tree": true,
+      "color": "#61AF98",
+      "treeShare": 0.002
+    },
+    {
+      "index": 24,
+      "code": "acacia",
+      "wood": "acacia",
+      "tree": true,
+      "color": "#91541F",
+      "treeShare": 0.0206
+    },
+    {
+      "index": 25,
+      "code": "deadacacia",
+      "wood": "acacia",
+      "tree": true,
+      "color": "#C2702A",
+      "treeShare": 0.0026
+    },
+    {
+      "index": 26,
+      "code": "purpleheart",
+      "wood": "purpleheart",
+      "tree": true,
+      "color": "#7B3F8C",
+      "treeShare": 0.0004
+    },
+    {
+      "index": 27,
+      "code": "ebony",
+      "wood": "ebony",
+      "tree": true,
+      "color": "#3A2E33",
+      "treeShare": 0.0014
+    },
+    {
+      "index": 28,
+      "code": "deadkapok",
+      "wood": "kapok",
+      "tree": true,
+      "color": "#127B5B",
+      "treeShare": 0.0006
+    },
+    {
+      "index": 29,
+      "code": "kapok",
+      "wood": "kapok",
+      "tree": true,
+      "color": "#15906A",
+      "treeShare": 0.0213
+    },
+    {
+      "index": 30,
+      "code": "vineykapok",
+      "wood": "kapok",
+      "tree": true,
+      "color": "#18A57A",
+      "treeShare": 0.0028
+    },
+    {
+      "index": 31,
+      "code": "largekapok",
+      "wood": "kapok",
+      "tree": true,
+      "color": "#1BB989",
+      "treeShare": 0.0001
+    },
+    {
+      "index": 32,
+      "code": "largekapok2",
+      "wood": "kapok",
+      "tree": true,
+      "color": "#1ECE98",
+      "treeShare": 0.0001
+    },
+    {
+      "index": 33,
+      "code": "pricklymoses",
+      "wood": "acacia",
+      "tree": false,
+      "color": "#F28C34",
+      "treeShare": 0.0
+    },
+    {
+      "index": 34,
+      "code": "sugarmaplesmall",
+      "wood": "maple",
+      "tree": false,
+      "color": "#FF6435",
+      "treeShare": 0.0
+    },
+    {
+      "index": 35,
+      "code": "dwarfbirch",
+      "wood": "birch",
+      "tree": false,
+      "color": "#FFFA62",
+      "treeShare": 0.0
+    }
+  ],
+  "densityRamp": [
+    {
+      "treesPerChunk": 0.5,
+      "color": "#F2F7D0",
+      "alpha": 60
+    },
+    {
+      "treesPerChunk": 2.0,
+      "color": "#C7E98F",
+      "alpha": 110
+    },
+    {
+      "treesPerChunk": 5.0,
+      "color": "#8CCF6A",
+      "alpha": 155
+    },
+    {
+      "treesPerChunk": 10.0,
+      "color": "#41AB5D",
+      "alpha": 190
+    },
+    {
+      "treesPerChunk": 18.0,
+      "color": "#006D2C",
+      "alpha": 220
+    },
+    {
+      "treesPerChunk": 28.0,
+      "color": "#00441B",
+      "alpha": 240
+    }
+  ],
+  "crowding": {
+    "canopyFootprintColumns": 67.0,
+    "shrubCoverColumns": 29.0
+  },
+  "stats": {
+    "cells": 39062500,
+    "landCells": 35404225,
+    "forestCells": 6132568,
+    "forestTreesPerChunkThreshold": 10.0,
+    "avgTreesPerChunk": 3.836,
+    "avgTreesPerLandChunk": 4.232,
+    "maxTreesPerChunk": 33.47,
+    "avgShrubsPerChunk": 7.384,
+    "surfaceHeight": {
+      "p10": 109,
+      "p50": 115,
+      "p90": 151
+    },
+    "rects": 118772,
+    "computeSeconds": 549.7,
+    "regionsPerSecond": 279.5
+  },
+  "search": {
+    "cells": 4000000,
+    "forestationHistogram": [
+      1199125,
+      293669,
+      186418,
+      0,
+      143564,
+      119298,
+      103010,
+      0,
+      91591,
+      81866,
+      75422,
+      69500,
+      64682,
+      0,
+      60452,
+      57196,
+      53908,
+      0,
+      50458,
+      48445,
+      46400,
+      44329,
+      42188,
+      0,
+      40224,
+      39007,
+      37605,
+      0,
+      36195,
+      34572,
+      33719,
+      32106,
+      31158,
+      0,
+      30098,
+      29866,
+      28072,
+      0,
+      27678,
+      26833,
+      25769,
+      25148,
+      24520,
+      0,
+      23690,
+      22944,
+      22440,
+      0,
+      21603,
+      21117,
+      20630,
+      19767,
+      19677,
+      0,
+      19019,
+      18540,
+      18208,
+      17599,
+      0,
+      16998,
+      16662,
+      15943,
+      15611,
+      0,
+      14693,
+      14660,
+      13971,
+      0,
+      13531,
+      13056,
+      12730,
+      12301,
+      11891,
+      0,
+      11537,
+      10911,
+      10830,
+      0,
+      10594,
+      9963,
+      9896,
+      9382,
+      8918,
+      0,
+      8768,
+      8575,
+      8300,
+      0,
+      7901,
+      7622,
+      7292,
+      7297,
+      6808,
+      0,
+      6593,
+      6373,
+      5960,
+      0,
+      5798,
+      5659,
+      73651
+    ],
+    "dominantWoodCells": [
+      39007,
+      250481,
+      122413,
+      79343,
+      50052,
+      360545,
+      1343221,
+      529664,
+      104208,
+      8609,
+      10330,
+      220424,
+      0,
+      15,
+      39319
+    ],
+    "noWoodCells": 842369
+  },
+  "note": "Expected values of the vanilla tree/shrub generator (GenVegetationAndPatches), computed from the seed without generating chunks. Trees/shrubs per chunk are the expected number that really grow: the generator's attempts reduced by crowding (attempts under existing canopies fail). Each cell is evaluated at the center of the chunk holding the cell center. Not modeled: surface blocks without fertility (rock, sand, gravel), lakes, structures and story locations that suppress trees, trees cut by players. Climate mode assumes flat land and uses the ocean map for water."
+}
