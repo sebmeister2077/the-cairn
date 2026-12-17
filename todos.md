@@ -33,7 +33,7 @@
 - [] Show preview overlay item count before toggling it on
 - [] Show hover on a TL endpoint when hovering a TL in a planned route
 - [x] Fix some currently Broken TLs appear on the map even if fixed TLs exist for them for the same coordinates
-
+- [] Improve rarity pool page, by also mentioning each pool's chance to actually spawn something in the first place
 
 # Ways to monetize
 

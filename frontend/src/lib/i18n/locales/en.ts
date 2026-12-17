@@ -153,6 +153,7 @@ export const en = {
             blog: "Blog",
             privacy: "Privacy",
             terms: "Terms",
+            sourceCode: "Source code",
             contact: "Contact",
             cookies: "Cookie settings",
             support: "Support",

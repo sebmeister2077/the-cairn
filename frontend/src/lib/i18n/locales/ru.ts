@@ -117,6 +117,7 @@ const ru = {
             blog: "Блог",
             privacy: "Конфиденциальность",
             terms: "Условия",
+            sourceCode: "Исходный код",
             contact: "Контакты",
             cookies: "Настройки cookie",
         },

@@ -114,6 +114,7 @@ const es = {
             "blog": "Blog",
             "privacy": "Privacidad",
             "terms": "Términos",
+            "sourceCode": "Código fuente",
             "contact": "Contacto"
         }
     },

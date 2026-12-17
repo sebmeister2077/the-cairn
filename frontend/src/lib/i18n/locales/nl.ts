@@ -118,6 +118,7 @@ const nl = {
             blog: "Blog",
             privacy: "Privacy",
             terms: "Voorwaarden",
+            sourceCode: "Broncode",
             contact: "Contact",
         },
     },

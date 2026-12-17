@@ -1569,6 +1569,14 @@ export function AppContent() {
             >
               {t("app.footer.terms")}
             </NavLink>
+            <a
+              href="https://github.com/sebmeister2077/the-cairn"
+              target="_blank"
+              rel="noopener noreferrer"
+              className="hover:text-foreground underline-offset-2 hover:underline"
+            >
+              {t("app.footer.sourceCode")}
+            </a>
             <button
               type="button"
               onClick={contact.openDialog}
