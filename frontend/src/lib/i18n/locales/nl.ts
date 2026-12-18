@@ -1351,7 +1351,7 @@ const nl = {
         climateClearPreset: "Wissen",
         climateCustomRange: "Aangepast bereik",
         climateCustomRangeHint:
-            "Werkt als een gewas, in elke weergave: min wordt vergeleken met de koudste winternacht, max met de heetste zomerdag.",
+            "Werkt als een gewas, in elke weergave: je grenzen worden vergeleken met de geschatte koudste winternacht en heetste zomerdag van elk gebied, niet met de getoonde kleuren.",
         climateCustomActive:
             "Groene gebieden blijven het hele jaar binnen je bereik — winternachten zakken nooit onder je min en zomerdagen komen nooit boven je max.",
         climateCustomPass: "Binnen je bereik",

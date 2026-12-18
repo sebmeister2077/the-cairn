@@ -1292,7 +1292,7 @@ const fr = {
         "climateCropTurnip": "Navet",
         "climateClearPreset": "Effacer",
         "climateCustomRange": "Plage personnalisée",
-        "climateCustomRangeHint": "Fonctionne comme une culture, quelle que soit la vue : le min est comparé à la nuit d'hiver la plus froide, le max à la journée d'été la plus chaude.",
+        "climateCustomRangeHint": "Fonctionne comme une culture, quelle que soit la vue : vos limites sont comparées à la nuit d'hiver la plus froide et à la journée d'été la plus chaude estimées de chaque zone, pas aux couleurs affichées.",
         "climateCustomActive": "Les zones vertes restent dans votre plage toute l'année : les nuits d'hiver ne descendent jamais sous votre min et les journées d'été ne dépassent jamais votre max.",
         "climateCustomPass": "Dans votre plage",
         "climateCustomFail": "Hors de votre plage",

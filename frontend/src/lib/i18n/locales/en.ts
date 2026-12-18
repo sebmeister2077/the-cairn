@@ -1804,7 +1804,7 @@ export const en = {
         climateClearPreset: "Clear",
         climateCustomRange: "Custom range",
         climateCustomRangeHint:
-            "Works like a crop on every view: Min is checked against each area's coldest winter night, Max against its hottest summer day.",
+            "Works like a crop on every view — your limits are checked against each area's estimated coldest winter night and hottest summer day, not the colors shown.",
         climateCustomActive:
             "Green areas stay within your range all year — winter nights never drop below your min and summer days never exceed your max.",
         climateCustomPass: "Within your range",

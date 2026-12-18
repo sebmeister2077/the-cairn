@@ -1291,7 +1291,7 @@ const es = {
         "climateCropTurnip": "Nabo",
         "climateClearPreset": "Borrar",
         "climateCustomRange": "Rango personalizado",
-        "climateCustomRangeHint": "Funciona como un cultivo en cualquier vista: el mínimo se compara con la noche más fría del invierno y el máximo con el día más caluroso del verano.",
+        "climateCustomRangeHint": "Funciona como un cultivo en cualquier vista: tus límites se comparan con la noche de invierno más fría y el día de verano más caluroso estimados de cada zona, no con los colores mostrados.",
         "climateCustomActive": "Las zonas verdes se mantienen en tu rango todo el año: las noches de invierno nunca bajan de tu mínimo y los días de verano nunca superan tu máximo.",
         "climateCustomPass": "Dentro de tu rango",
         "climateCustomFail": "Fuera de tu rango",
