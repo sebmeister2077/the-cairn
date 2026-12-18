@@ -98,6 +98,33 @@ Breakdown of the height terms:
 
 ---
 
+## Momentary temperature (season, day/night, weather)
+
+Source: decompiled `Vintagestory.GameContent.ModTemperature.updateTemperature` (`VSSurvivalMod.dll`).
+It runs in `OnGetClimate` for every mode except world-gen values, and subscribes in `Start()`, so it
+sees the column's **base (altitude-adjusted) rainfall** — the weather systems overwrite
+`climate.Rainfall` with current precipitation only later (`StartServerSide`/`StartClientSide`).
+
+```
+A      = |latitude| * 65
+season = smootherstep(|cyclicDist(0.5, month, 12)| / 6)   // 0 mid-winter … 1 mid-summer (north)
+daily  = smoothstep(|cyclicDist(4, hourOfDay, 24)| / 12)   // 0 at 04:00 … 1 at 16:00
+swing  = 18 - 13 * rainfall                                // 5 (wet) … 18 (dry) °C
+
+temp = worldGenTemp - A/2 + A*season
+     + (daily - 0.5) * swing
+     + yearlyNoise(totalDays) * 3     // 3 octaves, freq 0.001/day, world-wide
+     + dailyNoise(totalDays)          // 3 octaves, freq 1/day, world-wide
+```
+
+- The exported `tempmin` / `tempmax` rasters are `worldGenTemp ∓ A/2` (season = 0 / 1).
+- Coldest night (04:00) = `tempmin - swing/2`; hottest day (16:00) = `tempmax + swing/2`, i.e.
+  `9 - 6.5 * rainfall` °C beyond the seasonal value (2.5 … 9 °C).
+- The noise terms are the same everywhere at a given moment (each octave sum ≤ 2.85 in magnitude),
+  so they can't be mapped; `frontend/src/lib/climate/extremes.ts` adds a fixed margin for them.
+
+---
+
 ## Fertility (bonus, derived from rainfall + temperature)
 
 ```

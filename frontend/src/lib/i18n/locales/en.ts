@@ -1776,9 +1776,9 @@ export const en = {
         climateHintTempAvg:
             "Showing each area's average temperature across the year (at sea level).",
         climateHintTempMin:
-            "Colors show each area's coldest-month average (at sea level). The coldest winter nights drop about {drop} °C lower — hover the map to see the estimate.",
+            "Colors show each area's coldest-month average (at sea level). The coldest winter nights drop {min}–{max} °C lower — more in dry areas, less in wet ones. Hover the map to see the estimate.",
         climateHintTempMax:
-            "Colors show each area's warmest-month average (at sea level). The hottest summer days peak about {rise} °C higher — hover the map to see the estimate.",
+            "Colors show each area's warmest-month average (at sea level). The hottest summer days peak {min}–{max} °C higher — more in dry areas, less in wet ones. Hover the map to see the estimate.",
         climateHintTempCrop: "Pick one or more crops to highlight where they can grow year-round.",
         climateCropYearRound:
             "Green areas can grow the selected crops year-round — winters never get too cold and summers never get too hot for them.",

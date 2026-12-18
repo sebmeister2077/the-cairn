@@ -28,7 +28,7 @@ import {
 } from "@/lib/climate/types";
 import { useTranslation, type PathOf, type TranslationSchema } from "@/lib/i18n";
 import { CLIMATE_SEA_LEVEL } from "@/lib/climate/altitude";
-import { COLD_SNAP_DROP_C, HEAT_PEAK_RISE_C } from "@/lib/climate/extremes";
+import { EXTREME_OFFSET_RANGE_C } from "@/lib/climate/extremes";
 import { cn } from "@/lib/helpers/utils";
 
 interface ClimateControlsPanelProps {
@@ -165,9 +165,15 @@ function tempHint(variant: ClimateTempVariant, t: ReturnType<typeof useTranslati
     case "tempavg":
       return t("topsMap.climateHintTempAvg");
     case "tempmin":
-      return t("topsMap.climateHintTempMin", { drop: COLD_SNAP_DROP_C });
+      return t("topsMap.climateHintTempMin", {
+        min: EXTREME_OFFSET_RANGE_C.min,
+        max: EXTREME_OFFSET_RANGE_C.max,
+      });
     case "tempmax":
-      return t("topsMap.climateHintTempMax", { rise: HEAT_PEAK_RISE_C });
+      return t("topsMap.climateHintTempMax", {
+        min: EXTREME_OFFSET_RANGE_C.min,
+        max: EXTREME_OFFSET_RANGE_C.max,
+      });
     case "tempcrop":
       return t("topsMap.climateHintTempCrop");
   }

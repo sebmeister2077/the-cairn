@@ -11,6 +11,7 @@
  */
 
 import { forestationFromRaw, treesFromRaw } from "@/lib/vegetation/decode";
+import { extremeOffsetC } from "@/lib/climate/extremes";
 
 /** `forestation`: vegetation search raster, forestation % from R (see lib/vegetation). */
 export type ThresholdDecode = "temp" | "unit" | "height" | "forestation";
@@ -31,10 +32,12 @@ export type ThresholdOp =
     | { kind: "avg_band"; lo: number; hi: number }
     | { kind: "custom"; lo: number | null; hi: number | null }
     /** Dual-layer AND mask, intersected across one or more crop bands.
-     *  Pass iff for EVERY band, tempmin (rawBuffer) >= minThreshold
-     *  and tempmax (secondRawBuffer) <= maxThreshold. Requires
-     *  `secondRawBuffer` and `secondDecode` on the request. */
-    | { kind: "crop_band"; bands: Array<{ minThreshold: number; maxThreshold: number }> }
+     *  Pass iff for EVERY band, the estimated coldest night
+     *  (tempmin − offset) >= minC and hottest day (tempmax + offset) <= maxC,
+     *  where offset follows the game's rainfall-dependent day/night swing
+     *  (see lib/climate/extremes). tempmin = rawBuffer, tempmax =
+     *  secondRawBuffer, rainfall = rainfallRawBuffer (all required). */
+    | { kind: "crop_band"; bands: Array<{ minC: number; maxC: number }> }
     /** Render the raw raster as a colorized PNG using a piecewise-linear
      *  gradient. Used to replace the static (and often poorly-stretched)
      *  bundled color asset for unit-range layers like geoactivity, where
@@ -65,6 +68,8 @@ export interface ThresholdRequest {
      *  layers (currently only `crop_band`, where the first buffer is
      *  tempmin and the second is tempmax). */
     secondRawBuffer?: ArrayBuffer;
+    /** Rainfall raster (unit decode) for `crop_band`'s day/night swing. */
+    rainfallRawBuffer?: ArrayBuffer;
     width: number;
     height: number;
     decode: ThresholdDecode;
@@ -207,6 +212,7 @@ self.onmessage = (ev: MessageEvent<ThresholdRequest>) => {
         requestId,
         rawBuffer,
         secondRawBuffer,
+        rainfallRawBuffer,
         width,
         height,
         decode,
@@ -222,7 +228,7 @@ self.onmessage = (ev: MessageEvent<ThresholdRequest>) => {
     const len = width * height;
 
     if (op.kind === "crop_band") {
-        if (!secondRawBuffer || !secondDecode) {
+        if (!secondRawBuffer || !secondDecode || !rainfallRawBuffer) {
             // Misconfigured request — emit a fully-transparent mask so the
             // UI shows nothing rather than tinting the whole world.
             const response: ThresholdResponse = { requestId, rgba: out.buffer };
@@ -230,15 +236,18 @@ self.onmessage = (ev: MessageEvent<ThresholdRequest>) => {
             return;
         }
         const src2 = new Uint8ClampedArray(secondRawBuffer);
+        const src3 = new Uint8ClampedArray(rainfallRawBuffer);
         const dec2 = decodeFn(secondDecode);
+        const decRain = decodeFn("unit");
         const bands = op.bands;
         for (let i = 0; i < len; i++) {
             const o = i * 4;
-            const vmin = dec(src[o], src[o + 1]);
-            const vmax = dec2(src2[o], src2[o + 1]);
+            const offset = extremeOffsetC(decRain(src3[o], src3[o + 1]));
+            const coldNight = dec(src[o], src[o + 1]) - offset;
+            const hotDay = dec2(src2[o], src2[o + 1]) + offset;
             let matched = true;
             for (let b = 0; b < bands.length; b++) {
-                if (vmin < bands[b].minThreshold || vmax > bands[b].maxThreshold) {
+                if (coldNight < bands[b].minC || hotDay > bands[b].maxC) {
                     matched = false;
                     break;
                 }

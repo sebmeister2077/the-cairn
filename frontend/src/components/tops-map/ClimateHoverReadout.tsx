@@ -2,7 +2,6 @@ import { useTranslation } from "@/lib/i18n";
 import type { ClimateLayerKind, CropId } from "@/lib/climate/types";
 import type { ClimateSampleResult } from "@/hooks/useClimateOverlay";
 import { CLIMATE_SEA_LEVEL } from "@/lib/climate/altitude";
-import { coldestNight, hottestDay } from "@/lib/climate/extremes";
 
 interface ClimateHoverReadoutProps {
   /** The cursor's centered (TOPS) world coords, or null if outside map. */
@@ -101,8 +100,7 @@ function CustomCheckRows({
   check: NonNullable<ClimateSampleResult["customCheck"]>;
   tt: (k: string) => string;
 }) {
-  const coldNight = coldestNight(check.tempmin);
-  const hotDay = hottestDay(check.tempmax);
+  const { coldNight, hotDay } = check;
   const rows = [
     check.min != null && {
       label: tt("topsMap.climateApproxNightLow"),
@@ -189,23 +187,22 @@ export function ClimateHoverReadout({
               {formatValue(sample.primary.kind, sample.primary.value)}
             </span>
           </div>
-          {sample.primary.kind === "tempmin" && (
+          {sample.primary.kind === "tempmin" && sample.extremeOffsetC != null && (
             <div className="flex items-baseline justify-between gap-3 text-[10px] text-muted-foreground">
               <span>{tt("topsMap.climateApproxNightLow")}</span>
-              <span>{formatValue("tempmin", coldestNight(sample.primary.value))}</span>
+              <span>{formatValue("tempmin", sample.primary.value - sample.extremeOffsetC)}</span>
             </div>
           )}
-          {sample.primary.kind === "tempmax" && (
+          {sample.primary.kind === "tempmax" && sample.extremeOffsetC != null && (
             <div className="flex items-baseline justify-between gap-3 text-[10px] text-muted-foreground">
               <span>{tt("topsMap.climateApproxDayHigh")}</span>
-              <span>{formatValue("tempmax", hottestDay(sample.primary.value))}</span>
+              <span>{formatValue("tempmax", sample.primary.value + sample.extremeOffsetC)}</span>
             </div>
           )}
           {sample.cropChecks && sample.cropChecks.length > 0 && (
             <div className="mt-1 border-t pt-1 flex flex-col gap-1.5">
               {sample.cropChecks.map((check) => {
-                const coldNight = coldestNight(check.tempmin);
-                const hotDay = hottestDay(check.tempmax);
+                const { coldNight, hotDay } = check;
                 const coldOk = coldNight >= check.cropMin;
                 const hotOk = hotDay <= check.cropMax;
                 return (

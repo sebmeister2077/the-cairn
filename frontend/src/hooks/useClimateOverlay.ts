@@ -8,7 +8,7 @@ import type {
 } from "@/workers/climate-threshold.worker";
 import { encodeRgbaToPngUrl } from "@/lib/rockstrata/crop";
 import { adjustRainfallNormForY, adjustTemperatureForY } from "@/lib/climate/altitude";
-import { COLD_SNAP_DROP_C, HEAT_PEAK_RISE_C, coldestNight, hottestDay } from "@/lib/climate/extremes";
+import { extremeOffsetC } from "@/lib/climate/extremes";
 import {
     getClimateLayerMeta,
     getClimateWorld,
@@ -59,13 +59,18 @@ export interface UseClimateOverlayParams {
 export interface ClimateSampleResult {
     /** The layer the user is currently looking at on the legend. */
     primary: { kind: ClimateLayerKind; value: number };
+    /** °C the estimated coldest night / hottest day sit beyond the seasonal
+     *  min / max at the cursor (rainfall-dependent day/night swing + weather
+     *  margin). Null while the rainfall raster is still loading. */
+    extremeOffsetC: number | null;
     /** Populated when crop mode is active so the readout can show both
      *  the cold-tolerance check and the heat-tolerance check side by side,
-     *  one entry per selected crop. */
+     *  one entry per selected crop. Temperatures are the estimated
+     *  momentary extremes, not the seasonal values. */
     cropChecks?: Array<{
         cropId: CropId;
-        tempmin: number;
-        tempmax: number;
+        coldNight: number;
+        hotDay: number;
         cropMin: number;
         cropMax: number;
         pass: boolean;
@@ -73,8 +78,8 @@ export interface ClimateSampleResult {
     /** Populated when a custom range is active: same extremes check as a
      *  crop, against the user's own bounds (either may be open). */
     customCheck?: {
-        tempmin: number;
-        tempmax: number;
+        coldNight: number;
+        hotDay: number;
         min: number | null;
         max: number | null;
         pass: boolean;
@@ -132,24 +137,23 @@ function adjustForKind(kind: ClimateLayerKind, value: number, y: number): number
     return value;
 }
 
-/** Worker band for a "survives between lo and hi" check. Compares against
- *  the momentary winter-night / summer-day extremes, not the seasonal
- *  means: a place passes iff its coldest night stays >= lo and its hottest
- *  day stays <= hi. Shifting the raster thresholds is equivalent and keeps
- *  the mask consistent with the cursor readout. A null bound is open. */
+/** Worker band for a "survives between lo and hi" check against the
+ *  estimated momentary extremes (the worker applies the per-pixel
+ *  day/night offset). A null bound is open. */
 function extremesBand(lo: number | null, hi: number | null) {
     return {
-        minThreshold: lo == null ? Number.NEGATIVE_INFINITY : lo + COLD_SNAP_DROP_C,
-        maxThreshold: hi == null ? Number.POSITIVE_INFINITY : hi - HEAT_PEAK_RISE_C,
+        minC: lo ?? Number.NEGATIVE_INFINITY,
+        maxC: hi ?? Number.POSITIVE_INFINITY,
     };
 }
 
 /** Translate a UI threshold mode into a worker op. Both crop and custom
- *  modes are variant-independent: the dual-layer mask always checks the
- *  lower bound against tempmin and the upper bound against tempmax, so the
- *  user can browse the avg/min/max gradient legend without changing what
- *  the mask means. With multiple crops selected, a location passes only if
- *  it satisfies EVERY selected crop's band (logical AND intersection). */
+ *  modes are variant-independent: the mask always checks the lower bound
+ *  against the coldest night (tempmin) and the upper bound against the
+ *  hottest day (tempmax), so the user can browse the avg/min/max gradient
+ *  legend without changing what the mask means. With multiple crops
+ *  selected, a location passes only if it satisfies EVERY selected crop's
+ *  band (logical AND intersection). */
 function resolveOp(
     mode: ClimateThresholdMode,
     cropIds: CropId[],
@@ -233,6 +237,7 @@ function runThreshold(
     abortFlag: { aborted: boolean },
     secondBuffer?: ArrayBuffer,
     secondDecode?: "temp" | "unit",
+    rainfallBuffer?: ArrayBuffer,
 ): Promise<Uint8ClampedArray> {
     const requestId = nextRequestId++;
     const worker = getWorker();
@@ -257,10 +262,17 @@ function runThreshold(
             secondCopyBuffer = c2.buffer;
             transfer.push(secondCopyBuffer);
         }
+        let rainfallCopyBuffer: ArrayBuffer | undefined;
+        if (rainfallBuffer) {
+            const c3 = new Uint8ClampedArray(new Uint8ClampedArray(rainfallBuffer));
+            rainfallCopyBuffer = c3.buffer;
+            transfer.push(rainfallCopyBuffer);
+        }
         const req: ThresholdRequest = {
             requestId,
             rawBuffer: copy.buffer,
             secondRawBuffer: secondCopyBuffer,
+            rainfallRawBuffer: rainfallCopyBuffer,
             width,
             height,
             decode,
@@ -302,6 +314,7 @@ export function useClimateOverlay({
     const activeRawRef = useRef<LoadedClimateRaw | null>(null);
     const tempminRawRef = useRef<LoadedClimateRaw | null>(null);
     const tempmaxRawRef = useRef<LoadedClimateRaw | null>(null);
+    const rainfallRawRef = useRef<LoadedClimateRaw | null>(null);
     const activeCropsRef = useRef<CropTolerance[]>([]);
     const customRangeRef = useRef<{ min: number | null; max: number | null } | null>(null);
 
@@ -378,6 +391,7 @@ export function useClimateOverlay({
             activeRawRef.current = null;
             tempminRawRef.current = null;
             tempmaxRawRef.current = null;
+            rainfallRawRef.current = null;
             return;
         }
 
@@ -386,6 +400,8 @@ export function useClimateOverlay({
         setStatus("loading");
 
         const isCrop = debouncedOp?.kind === "crop_band";
+        const isTempLayer =
+            activeKind === "tempavg" || activeKind === "tempmin" || activeKind === "tempmax";
 
         // Always load raw for the active layer so the cursor probe can
         // sample values regardless of whether we're rendering the
@@ -395,6 +411,16 @@ export function useClimateOverlay({
             if (abortFlag.aborted) return;
             activeRawRef.current = raw;
         });
+        // Temperature views need rainfall too: it sets the day/night swing
+        // behind the estimated coldest night / hottest day.
+        if (isTempLayer) {
+            loadClimateRaw("rainfall").then((raw) => {
+                if (abortFlag.aborted) return;
+                rainfallRawRef.current = raw;
+            });
+        } else {
+            rainfallRawRef.current = null;
+        }
         // Crop and custom modes need both temp rasters loaded for probe + mask.
         if (isCrop) {
             loadClimateRaw("tempmin").then((raw) => {
@@ -481,12 +507,13 @@ export function useClimateOverlay({
         }
 
         // Threshold mode — fetch raw RGBA, run worker, encode result.
-        // crop_band always operates on tempmin + tempmax regardless of
-        // which variant the user is currently browsing as the legend.
+        // crop_band always operates on tempmin + tempmax (+ rainfall for the
+        // day/night swing) regardless of which variant is shown as legend.
         const primary = loadClimateRaw(isCrop ? "tempmin" : activeKind);
         const secondary = isCrop ? loadClimateRaw("tempmax") : Promise.resolve(null);
-        Promise.all([primary, secondary])
-            .then(([raw, raw2]) =>
+        const rainfall = isCrop ? loadClimateRaw("rainfall") : Promise.resolve(null);
+        Promise.all([primary, secondary, rainfall])
+            .then(([raw, raw2, rain]) =>
                 runThreshold(
                     raw.rgba.buffer as ArrayBuffer,
                     raw.width,
@@ -498,6 +525,7 @@ export function useClimateOverlay({
                     abortFlag,
                     raw2 ? (raw2.rgba.buffer as ArrayBuffer) : undefined,
                     raw2 ? raw2.decodeKind : undefined,
+                    rain ? (rain.rgba.buffer as ArrayBuffer) : undefined,
                 ).then((rgba) =>
                     encodeRgbaToPngUrl(rgba, raw.width, raw.height).then((url) => ({ url })),
                 ),
@@ -551,49 +579,54 @@ export function useClimateOverlay({
             const rawValue = raw.decode(raw.rgba[offset], raw.rgba[offset + 1]);
             const y = altitudeYRef.current;
             const value = adjustForKind(raw.kind, rawValue, y);
+            // All rasters share the same georef as `raw`, but re-project
+            // against their own world transforms in case they ever drift in
+            // a future export.
+            const sample = (r: LoadedClimateRaw): number | null => {
+                const wr = r.world;
+                const ipx = Math.floor((absX - wr.originBlockX) / wr.blocksPerPixelX);
+                const ipz = Math.floor((absZ - wr.originBlockZ) / wr.blocksPerPixelZ);
+                if (ipx < 0 || ipz < 0 || ipx >= r.width || ipz >= r.height) return null;
+                const o = (ipz * r.width + ipx) * 4;
+                return adjustForKind(r.kind, r.decode(r.rgba[o], r.rgba[o + 1]), y);
+            };
+            const rainRaw = rainfallRawRef.current;
+            const rain = rainRaw ? sample(rainRaw) : null;
+            // The game's day/night swing uses the altitude-adjusted rainfall.
+            const extOffset = rain != null ? extremeOffsetC(rain) : null;
             const out: ClimateSampleResult = {
                 primary: { kind: raw.kind, value },
+                extremeOffsetC: extOffset,
             };
             const crop = activeCropsRef.current;
             const custom = customRangeRef.current;
             const tmin = tempminRawRef.current;
             const tmax = tempmaxRawRef.current;
-            if ((crop.length > 0 || custom) && tmin && tmax) {
-                // Both temp rasters share the same georef as `raw`, but
-                // re-project against their own world transforms in case
-                // they ever drift in a future export.
-                const sample = (r: LoadedClimateRaw): number | null => {
-                    const wr = r.world;
-                    const ipx = Math.floor((absX - wr.originBlockX) / wr.blocksPerPixelX);
-                    const ipz = Math.floor((absZ - wr.originBlockZ) / wr.blocksPerPixelZ);
-                    if (ipx < 0 || ipz < 0 || ipx >= r.width || ipz >= r.height) return null;
-                    const o = (ipz * r.width + ipx) * 4;
-                    return adjustForKind(r.kind, r.decode(r.rgba[o], r.rgba[o + 1]), y);
-                };
+            if ((crop.length > 0 || custom) && tmin && tmax && extOffset != null) {
                 const vmin = sample(tmin);
                 const vmax = sample(tmax);
                 if (vmin != null && vmax != null) {
+                    const coldNight = vmin - extOffset;
+                    const hotDay = vmax + extOffset;
                     if (crop.length > 0) {
                         out.cropChecks = crop.map((c) => ({
                             cropId: c.id,
-                            tempmin: vmin,
-                            tempmax: vmax,
+                            coldNight,
+                            hotDay,
                             cropMin: c.minTempC,
                             cropMax: c.maxTempC,
-                            // Survival is decided by the momentary extremes, not
-                            // the seasonal means the rasters store.
-                            pass: coldestNight(vmin) >= c.minTempC && hottestDay(vmax) <= c.maxTempC,
+                            pass: coldNight >= c.minTempC && hotDay <= c.maxTempC,
                         }));
                     }
                     if (custom) {
                         out.customCheck = {
-                            tempmin: vmin,
-                            tempmax: vmax,
+                            coldNight,
+                            hotDay,
                             min: custom.min,
                             max: custom.max,
                             pass:
-                                (custom.min == null || coldestNight(vmin) >= custom.min) &&
-                                (custom.max == null || hottestDay(vmax) <= custom.max),
+                                (custom.min == null || coldNight >= custom.min) &&
+                                (custom.max == null || hotDay <= custom.max),
                         };
                     }
                 }

@@ -1,32 +1,48 @@
-// Momentary in-game temperature extremes vs. the exported *seasonal-mean*
+// Momentary in-game temperature extremes vs. the exported *seasonal*
 // rasters.
 //
-// The temperature rasters store the coldest / warmest monthly MEAN at sea
-// level (see the export manifest: "seasonal extremes only, excludes
-// diurnal swing 5..18 °C and weather noise ~±2 °C"). But crops are damaged
-// by the *momentary* temperature, which on the coldest winter nights runs
-// well below that seasonal mean once the day-night swing and weather noise
-// are added.
+// The temperature rasters store the coldest / warmest seasonal value
+// (mid-winter / mid-summer daily mean). Crops are damaged by the
+// *momentary* temperature, which the game derives in
+// `ModTemperature.updateTemperature` (VSSurvivalMod) as:
 //
-// The margins below are calibrated against in-game observation: a Y122
-// location whose seasonal-min readout showed +2.9 °C dropped to roughly
-// -11 °C on the coldest winter nights — killing crops limited to -6 °C
-// while rye (limit -12 °C) survived. That implies a cold-snap drop of
-// ~14 °C below the seasonal mean (within the documented 18 °C diurnal +
-// 2 °C noise envelope). The heat rise is smaller and less critical.
+//   temp = seasonal + (daily - 0.5) * swing + yearlyNoise * 3 + dailyNoise
+//   swing = 18 - 13 * rainfall          (rainfall = the location's 0..1 value)
+//   daily = 0 at 04:00 … 1 at 16:00
+//
+// So the coldest night (04:00) sits `swing / 2` below the seasonal min and
+// the hottest day (16:00) `swing / 2` above the seasonal max: 9 °C in a
+// desert, 2.5 °C in the wettest areas. The noise terms are world-wide and
+// time-varying (unpredictable from a map), so a fixed safety margin covers
+// the typical weather swing on top of the deterministic part.
 
-/** How far the coldest winter night drops below the seasonal-mean minimum. */
-export const COLD_SNAP_DROP_C = 14;
+/** Extra °C allowed for the game's random weather noise. */
+export const WEATHER_NOISE_MARGIN_C = 2;
 
-/** How far the hottest summer day rises above the seasonal-mean maximum. */
-export const HEAT_PEAK_RISE_C = 8;
-
-/** Estimated coldest momentary temperature (°C) from a seasonal-mean min. */
-export function coldestNight(seasonalMinC: number): number {
-    return seasonalMinC - COLD_SNAP_DROP_C;
+/** Half the game's day/night swing: how far 04:00 sits below (and 16:00
+ *  above) the daily mean at a location with this 0..1 rainfall. */
+export function diurnalHalfSwingC(rainfall: number): number {
+    const r = rainfall < 0 ? 0 : rainfall > 1 ? 1 : rainfall;
+    return (18 - 13 * r) / 2;
 }
 
-/** Estimated hottest momentary temperature (°C) from a seasonal-mean max. */
-export function hottestDay(seasonalMaxC: number): number {
-    return seasonalMaxC + HEAT_PEAK_RISE_C;
+/** How far the estimated extremes sit beyond the seasonal min/max (°C). */
+export function extremeOffsetC(rainfall: number): number {
+    return diurnalHalfSwingC(rainfall) + WEATHER_NOISE_MARGIN_C;
+}
+
+/** Smallest / largest possible offset, for UI copy. */
+export const EXTREME_OFFSET_RANGE_C = {
+    min: extremeOffsetC(1),
+    max: extremeOffsetC(0),
+} as const;
+
+/** Estimated coldest momentary temperature (°C) from a seasonal min. */
+export function coldestNight(seasonalMinC: number, rainfall: number): number {
+    return seasonalMinC - extremeOffsetC(rainfall);
+}
+
+/** Estimated hottest momentary temperature (°C) from a seasonal max. */
+export function hottestDay(seasonalMaxC: number, rainfall: number): number {
+    return seasonalMaxC + extremeOffsetC(rainfall);
 }
