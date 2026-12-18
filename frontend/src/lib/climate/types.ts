@@ -29,7 +29,8 @@ export type ClimateTempVariant = "tempavg" | "tempmin" | "tempmax" | "tempcrop";
  *  - "none":   show the raw temperature gradient (no masking).
  *  - "crop":   AND-mask between `tempmin >= crop.minTempC` and
  *              `tempmax <= crop.maxTempC` for the selected `CropId`.
- *  - "custom": single-layer custom min/max range on the active variant.
+ *  - "custom": user-defined min/max, checked exactly like a crop band
+ *              (min vs. coldest night, max vs. hottest day), on any variant.
  */
 export type ClimateThresholdMode = "none" | "crop" | "custom";
 

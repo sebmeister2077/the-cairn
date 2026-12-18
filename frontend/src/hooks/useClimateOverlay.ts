@@ -42,9 +42,11 @@ export interface UseClimateOverlayParams {
     thresholdMode: ClimateThresholdMode;
     /** Selected crop ids when `thresholdMode === "crop"`. Empty otherwise. */
     cropIds: CropId[];
-    /** Custom-mode lower bound on the active layer's units (°C or 0..1). */
+    /** Custom-mode lower bound (°C), checked against the estimated coldest
+     *  winter night — the same basis as a crop's `minTempC`. */
     customMin: number | null;
-    /** Custom-mode upper bound on the active layer's units. */
+    /** Custom-mode upper bound (°C), checked against the estimated hottest
+     *  summer day — the same basis as a crop's `maxTempC`. */
     customMax: number | null;
     /** World Y the readout should restate temperature/rainfall for. The
      *  rasters are baked at sea level, so this shifts sampled values by
@@ -68,6 +70,15 @@ export interface ClimateSampleResult {
         cropMax: number;
         pass: boolean;
     }>;
+    /** Populated when a custom range is active: same extremes check as a
+     *  crop, against the user's own bounds (either may be open). */
+    customCheck?: {
+        tempmin: number;
+        tempmax: number;
+        min: number | null;
+        max: number | null;
+        pass: boolean;
+    };
 }
 
 export interface UseClimateOverlayResult {
@@ -121,12 +132,24 @@ function adjustForKind(kind: ClimateLayerKind, value: number, y: number): number
     return value;
 }
 
-/** Translate a UI threshold mode into a worker op. Crop mode is
- *  variant-independent: the dual-layer mask always operates on tempmin +
- *  tempmax, so the user can browse the avg/min/max gradient legend
- *  without disturbing the active crop selection. With multiple crops
- *  selected, a location passes only if it satisfies EVERY selected
- *  crop's band (logical AND intersection across each crop's mask). */
+/** Worker band for a "survives between lo and hi" check. Compares against
+ *  the momentary winter-night / summer-day extremes, not the seasonal
+ *  means: a place passes iff its coldest night stays >= lo and its hottest
+ *  day stays <= hi. Shifting the raster thresholds is equivalent and keeps
+ *  the mask consistent with the cursor readout. A null bound is open. */
+function extremesBand(lo: number | null, hi: number | null) {
+    return {
+        minThreshold: lo == null ? Number.NEGATIVE_INFINITY : lo + COLD_SNAP_DROP_C,
+        maxThreshold: hi == null ? Number.POSITIVE_INFINITY : hi - HEAT_PEAK_RISE_C,
+    };
+}
+
+/** Translate a UI threshold mode into a worker op. Both crop and custom
+ *  modes are variant-independent: the dual-layer mask always checks the
+ *  lower bound against tempmin and the upper bound against tempmax, so the
+ *  user can browse the avg/min/max gradient legend without changing what
+ *  the mask means. With multiple crops selected, a location passes only if
+ *  it satisfies EVERY selected crop's band (logical AND intersection). */
 function resolveOp(
     mode: ClimateThresholdMode,
     cropIds: CropId[],
@@ -137,21 +160,14 @@ function resolveOp(
     if (mode === "crop") {
         const crops = findCrops(cropIds);
         if (crops.length === 0) return null;
-        // Compare against the momentary winter-night / summer-day extremes,
-        // not the seasonal means: a place survives iff its coldest night
-        // stays >= the crop min and its hottest day stays <= the crop max.
-        // Shifting the raster thresholds is equivalent and keeps the mask
-        // consistent with the cursor readout.
         return {
             kind: "crop_band",
-            bands: crops.map((crop) => ({
-                minThreshold: crop.minTempC + COLD_SNAP_DROP_C,
-                maxThreshold: crop.maxTempC - HEAT_PEAK_RISE_C,
-            })),
+            bands: crops.map((crop) => extremesBand(crop.minTempC, crop.maxTempC)),
         };
     }
     if (mode === "custom") {
-        return { kind: "custom", lo: customMin, hi: customMax };
+        if (customMin == null && customMax == null) return null;
+        return { kind: "crop_band", bands: [extremesBand(customMin, customMax)] };
     }
     return null;
 }
@@ -287,6 +303,7 @@ export function useClimateOverlay({
     const tempminRawRef = useRef<LoadedClimateRaw | null>(null);
     const tempmaxRawRef = useRef<LoadedClimateRaw | null>(null);
     const activeCropsRef = useRef<CropTolerance[]>([]);
+    const customRangeRef = useRef<{ min: number | null; max: number | null } | null>(null);
 
     /** Latest altitude Y for `sampleAt`. Kept in a ref so the callback
      *  identity stays stable across altitude changes (the readout polls
@@ -321,19 +338,28 @@ export function useClimateOverlay({
         return resolveOp(thresholdMode, cropIds, customMin, customMax);
     }, [activeKind, tempVariant, thresholdMode, cropIds, customMin, customMax]);
 
-    // Debounce custom-mode re-renders so dragging the dual slider doesn't
-    // re-encode every frame. Pass-through (color asset) and discrete
+    // What the cursor readout should check, mirroring the active mask.
+    useEffect(() => {
+        const isExtremesOp = op?.kind === "crop_band";
+        activeCropsRef.current =
+            isExtremesOp && thresholdMode === "crop" ? findCrops(cropIds) : [];
+        customRangeRef.current =
+            isExtremesOp && thresholdMode === "custom" ? { min: customMin, max: customMax } : null;
+    }, [op, thresholdMode, cropIds, customMin, customMax]);
+
+    // Debounce custom-mode re-renders so typing in the range inputs doesn't
+    // re-encode every keystroke. Pass-through (color asset) and discrete
     // presets don't need debouncing — they only change on toggle.
     const [debouncedOp, setDebouncedOp] = useState<ThresholdOp | null>(op);
     useEffect(() => {
-        if (op?.kind !== "custom") {
+        if (!op || thresholdMode !== "custom") {
             // eslint-disable-next-line react-hooks/set-state-in-effect
             setDebouncedOp(op);
             return;
         }
         const handle = window.setTimeout(() => setDebouncedOp(op), debounceMs);
         return () => window.clearTimeout(handle);
-    }, [op, debounceMs]);
+    }, [op, thresholdMode, debounceMs]);
 
     // Resolve a URL for the overlay <img>: either the bundled color asset
     // (no threshold, temperature layers), the dynamically-stretched
@@ -352,7 +378,6 @@ export function useClimateOverlay({
             activeRawRef.current = null;
             tempminRawRef.current = null;
             tempmaxRawRef.current = null;
-            activeCropsRef.current = [];
             return;
         }
 
@@ -361,7 +386,6 @@ export function useClimateOverlay({
         setStatus("loading");
 
         const isCrop = debouncedOp?.kind === "crop_band";
-        activeCropsRef.current = isCrop ? findCrops(cropIds) : [];
 
         // Always load raw for the active layer so the cursor probe can
         // sample values regardless of whether we're rendering the
@@ -371,7 +395,7 @@ export function useClimateOverlay({
             if (abortFlag.aborted) return;
             activeRawRef.current = raw;
         });
-        // Crop mode also needs both temp rasters loaded for probe + mask.
+        // Crop and custom modes need both temp rasters loaded for probe + mask.
         if (isCrop) {
             loadClimateRaw("tempmin").then((raw) => {
                 if (abortFlag.aborted) return;
@@ -496,7 +520,7 @@ export function useClimateOverlay({
         return () => {
             abortFlag.aborted = true;
         };
-    }, [activeKind, debouncedOp, cropIds]);
+    }, [activeKind, debouncedOp]);
 
     // Revoke the last derived URL on unmount.
     useEffect(() => {
@@ -531,9 +555,10 @@ export function useClimateOverlay({
                 primary: { kind: raw.kind, value },
             };
             const crop = activeCropsRef.current;
+            const custom = customRangeRef.current;
             const tmin = tempminRawRef.current;
             const tmax = tempmaxRawRef.current;
-            if (crop.length > 0 && tmin && tmax) {
+            if ((crop.length > 0 || custom) && tmin && tmax) {
                 // Both temp rasters share the same georef as `raw`, but
                 // re-project against their own world transforms in case
                 // they ever drift in a future export.
@@ -548,16 +573,29 @@ export function useClimateOverlay({
                 const vmin = sample(tmin);
                 const vmax = sample(tmax);
                 if (vmin != null && vmax != null) {
-                    out.cropChecks = crop.map((c) => ({
-                        cropId: c.id,
-                        tempmin: vmin,
-                        tempmax: vmax,
-                        cropMin: c.minTempC,
-                        cropMax: c.maxTempC,
-                        // Survival is decided by the momentary extremes, not
-                        // the seasonal means the rasters store.
-                        pass: coldestNight(vmin) >= c.minTempC && hottestDay(vmax) <= c.maxTempC,
-                    }));
+                    if (crop.length > 0) {
+                        out.cropChecks = crop.map((c) => ({
+                            cropId: c.id,
+                            tempmin: vmin,
+                            tempmax: vmax,
+                            cropMin: c.minTempC,
+                            cropMax: c.maxTempC,
+                            // Survival is decided by the momentary extremes, not
+                            // the seasonal means the rasters store.
+                            pass: coldestNight(vmin) >= c.minTempC && hottestDay(vmax) <= c.maxTempC,
+                        }));
+                    }
+                    if (custom) {
+                        out.customCheck = {
+                            tempmin: vmin,
+                            tempmax: vmax,
+                            min: custom.min,
+                            max: custom.max,
+                            pass:
+                                (custom.min == null || coldestNight(vmin) >= custom.min) &&
+                                (custom.max == null || hottestDay(vmax) <= custom.max),
+                        };
+                    }
                 }
             }
             return out;

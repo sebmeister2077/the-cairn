@@ -1776,9 +1776,9 @@ export const en = {
         climateHintTempAvg:
             "Showing each area's average temperature across the year (at sea level).",
         climateHintTempMin:
-            "Showing how cold each area gets on its coldest winter nights (at sea level).",
+            "Colors show each area's coldest-month average (at sea level). The coldest winter nights drop about {drop} °C lower — hover the map to see the estimate.",
         climateHintTempMax:
-            "Showing how hot each area gets on its hottest summer days (at sea level).",
+            "Colors show each area's warmest-month average (at sea level). The hottest summer days peak about {rise} °C higher — hover the map to see the estimate.",
         climateHintTempCrop: "Pick one or more crops to highlight where they can grow year-round.",
         climateCropYearRound:
             "Green areas can grow the selected crops year-round — winters never get too cold and summers never get too hot for them.",
@@ -1803,8 +1803,14 @@ export const en = {
         climateCropTurnip: "Turnip",
         climateClearPreset: "Clear",
         climateCustomRange: "Custom range",
-        climateThresholdMin: "Min ≥",
-        climateThresholdMax: "Max ≤",
+        climateCustomRangeHint:
+            "Works like a crop on every view: Min is checked against each area's coldest winter night, Max against its hottest summer day.",
+        climateCustomActive:
+            "Green areas stay within your range all year — winter nights never drop below your min and summer days never exceed your max.",
+        climateCustomPass: "Within your range",
+        climateCustomFail: "Outside your range",
+        climateThresholdMin: "Coldest night ≥",
+        climateThresholdMax: "Hottest day ≤",
         climateOpacity: "Opacity",
         climateAltitude: "Your altitude (Y)",
         climateAltitudeReset: "Sea level",

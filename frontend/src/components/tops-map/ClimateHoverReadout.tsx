@@ -93,6 +93,57 @@ function cropLabel(id: CropId, t: (k: never) => string): string {
   }
 }
 
+/** Extremes check for the user's custom range; an open bound always passes. */
+function CustomCheckRows({
+  check,
+  tt,
+}: {
+  check: NonNullable<ClimateSampleResult["customCheck"]>;
+  tt: (k: string) => string;
+}) {
+  const coldNight = coldestNight(check.tempmin);
+  const hotDay = hottestDay(check.tempmax);
+  const rows = [
+    check.min != null && {
+      label: tt("topsMap.climateApproxNightLow"),
+      value: coldNight,
+      ok: coldNight >= check.min,
+      cmp: coldNight >= check.min ? "\u2265" : "<",
+      bound: check.min,
+    },
+    check.max != null && {
+      label: tt("topsMap.climateApproxDayHigh"),
+      value: hotDay,
+      ok: hotDay <= check.max,
+      cmp: hotDay <= check.max ? "\u2264" : ">",
+      bound: check.max,
+    },
+  ].filter((r) => r !== false);
+  return (
+    <div className="mt-1 border-t pt-1 flex flex-col gap-0.5">
+      <span className="text-[10px] font-medium">{tt("topsMap.climateCustomRange")}</span>
+      {rows.map((r) => (
+        <div key={r.label} className="flex items-baseline justify-between gap-3">
+          <span className="text-muted-foreground">{r.label}</span>
+          <span className={r.ok ? "text-emerald-600" : "text-red-500"}>
+            {formatValue("tempmin", r.value)}
+            <span className="ml-1 text-[10px] text-muted-foreground">
+              {r.cmp} {formatValue("tempmin", r.bound)}
+            </span>
+          </span>
+        </div>
+      ))}
+      <div className="text-[10px]">
+        {check.pass ? (
+          <span className="text-emerald-600">{tt("topsMap.climateCustomPass")}</span>
+        ) : (
+          <span className="text-red-500">{tt("topsMap.climateCustomFail")}</span>
+        )}
+      </div>
+    </div>
+  );
+}
+
 /** Inline climate readout shown in the controls column. Displays the
  *  precise sampled value at the cursor's world position so users can
  *  verify the overlay against the in-game `/climate` command without
@@ -197,6 +248,9 @@ export function ClimateHoverReadout({
                 );
               })}
             </div>
+          )}
+          {sample.customCheck && (
+            <CustomCheckRows check={sample.customCheck} tt={tt} />
           )}
         </>
       ) : (

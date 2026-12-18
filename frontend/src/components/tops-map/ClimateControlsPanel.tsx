@@ -28,6 +28,7 @@ import {
 } from "@/lib/climate/types";
 import { useTranslation, type PathOf, type TranslationSchema } from "@/lib/i18n";
 import { CLIMATE_SEA_LEVEL } from "@/lib/climate/altitude";
+import { COLD_SNAP_DROP_C, HEAT_PEAK_RISE_C } from "@/lib/climate/extremes";
 import { cn } from "@/lib/helpers/utils";
 
 interface ClimateControlsPanelProps {
@@ -159,22 +160,16 @@ const TEMP_MODE_VARIANTS = [
   { value: "tempcrop", key: "topsMap.climateCrop" },
 ] satisfies { value: ClimateTempVariant; key: PathOf<TranslationSchema> }[];
 
-function tempHintKey(
-  variant: ClimateTempVariant,
-):
-  | "topsMap.climateHintTempAvg"
-  | "topsMap.climateHintTempMin"
-  | "topsMap.climateHintTempMax"
-  | "topsMap.climateHintTempCrop" {
+function tempHint(variant: ClimateTempVariant, t: ReturnType<typeof useTranslation>["t"]): string {
   switch (variant) {
     case "tempavg":
-      return "topsMap.climateHintTempAvg";
+      return t("topsMap.climateHintTempAvg");
     case "tempmin":
-      return "topsMap.climateHintTempMin";
+      return t("topsMap.climateHintTempMin", { drop: COLD_SNAP_DROP_C });
     case "tempmax":
-      return "topsMap.climateHintTempMax";
+      return t("topsMap.climateHintTempMax", { rise: HEAT_PEAK_RISE_C });
     case "tempcrop":
-      return "topsMap.climateHintTempCrop";
+      return t("topsMap.climateHintTempCrop");
   }
 }
 
@@ -234,6 +229,7 @@ export function ClimateControlsPanel({ layerMeta, status, error }: ClimateContro
 
   const isTempMode = subToggle === "temperature";
   const cropActive = thresholdMode === "crop" && cropIds.length > 0;
+  const customActive = thresholdMode === "custom" && (customMin != null || customMax != null);
 
   const toggleCrop = useCallback(
     (id: CropId) => {
@@ -329,14 +325,18 @@ export function ClimateControlsPanel({ layerMeta, status, error }: ClimateContro
             {/* Temperature-specific controls */}
             {isTempMode && (
               <div className="flex flex-col gap-2">
-                {tempVariant === "tempcrop" && cropActive ? (
+                {(tempVariant === "tempcrop" && cropActive) || customActive ? (
                   <p className="flex items-start gap-1.5 rounded-md border border-emerald-600/30 bg-emerald-600/10 px-2 py-1 text-[11px] leading-snug text-emerald-800 dark:text-emerald-300">
                     <Sprout className="mt-0.5 size-3 shrink-0" />
-                    <span>{t("topsMap.climateCropYearRound")}</span>
+                    <span>
+                      {customActive
+                        ? t("topsMap.climateCustomActive")
+                        : t("topsMap.climateCropYearRound")}
+                    </span>
                   </p>
                 ) : (
                   <p className="text-[11px] text-muted-foreground leading-snug">
-                    {t(tempHintKey(tempVariant))}
+                    {tempHint(tempVariant, t)}
                   </p>
                 )}
                 {/* Variant radio */}
@@ -356,10 +356,10 @@ export function ClimateControlsPanel({ layerMeta, status, error }: ClimateContro
                         aria-checked={active}
                         onClick={(ev) => {
                           ev.stopPropagation();
-                          // The crop mask is variant-independent (it always
-                          // uses tempmin + tempmax internally), so changing
-                          // which gradient is shown as the legend does NOT
-                          // disturb the selected crop.
+                          // Crop and custom masks are variant-independent
+                          // (they always check tempmin + tempmax internally),
+                          // so changing which gradient is shown as the legend
+                          // does NOT change what the mask means.
                           setTempVariant(v.value);
                         }}
                         className={cn(
@@ -463,7 +463,10 @@ export function ClimateControlsPanel({ layerMeta, status, error }: ClimateContro
                       </button>
                     )}
                   </div>
-                  <div className="flex items-center gap-2 text-xs text-muted-foreground">
+                  <p className="text-[10px] text-muted-foreground leading-snug">
+                    {t("topsMap.climateCustomRangeHint")}
+                  </p>
+                  <div className="grid grid-cols-[auto_auto] items-center justify-start gap-x-2 gap-y-1 text-xs text-muted-foreground">
                     <span>{t("topsMap.climateThresholdMin")}</span>
                     <NumberField
                       value={customMin}

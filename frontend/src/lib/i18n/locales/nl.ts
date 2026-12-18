@@ -1350,8 +1350,14 @@ const nl = {
         climateCropTurnip: "Raap",
         climateClearPreset: "Wissen",
         climateCustomRange: "Aangepast bereik",
-        climateThresholdMin: "Min ≥",
-        climateThresholdMax: "Max ≤",
+        climateCustomRangeHint:
+            "Werkt als een gewas, in elke weergave: min wordt vergeleken met de koudste winternacht, max met de heetste zomerdag.",
+        climateCustomActive:
+            "Groene gebieden blijven het hele jaar binnen je bereik — winternachten zakken nooit onder je min en zomerdagen komen nooit boven je max.",
+        climateCustomPass: "Binnen je bereik",
+        climateCustomFail: "Buiten je bereik",
+        climateThresholdMin: "Koudste nacht ≥",
+        climateThresholdMax: "Heetste dag ≤",
         climateOpacity: "Doorzichtigheid",
         climateReadout: "Op cursor",
         climateReadoutLoading: "Laden…",

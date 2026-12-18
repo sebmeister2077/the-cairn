@@ -1333,8 +1333,14 @@ const ru = {
         climateCropTurnip: "Репа",
         climateClearPreset: "Сбросить",
         climateCustomRange: "Произвольный диапазон",
-        climateThresholdMin: "Мин ≥",
-        climateThresholdMax: "Макс ≤",
+        climateCustomRangeHint:
+            "Работает как культура в любом режиме: минимум сравнивается с самой холодной зимней ночью, максимум — с самым жарким летним днём.",
+        climateCustomActive:
+            "Зелёные области остаются в вашем диапазоне круглый год: зимние ночи не опускаются ниже минимума, а летние дни не превышают максимум.",
+        climateCustomPass: "В вашем диапазоне",
+        climateCustomFail: "Вне вашего диапазона",
+        climateThresholdMin: "Самая холодная ночь ≥",
+        climateThresholdMax: "Самый жаркий день ≤",
         climateOpacity: "Прозрачность",
         climateReadout: "Под курсором",
         climateReadoutLoading: "Загрузка…",
