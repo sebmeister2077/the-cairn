@@ -18,9 +18,12 @@ claim map. Unioning player claims across sources (even keyed per player) lets a
 stale source keep contributing boxes for players the newest source has since
 seen change or release, inflating the published set with claims that no longer
 exist. Instead the whole ``playerClaims`` category is taken verbatim from the
-**single newest source that reports any player claims** — the last contribution
-wins outright and earlier contributions are discarded, so the published claims
-always reflect exactly the latest observation of the server (see
+**single source with the newest claim observation** — ranked by its
+``playerClaimsObservedDate`` (UTC ``YYYY-MM-DD`` of the server snapshot the
+claims reflect), then by fold order (upload time) within the same date; sources
+without a date rank below every dated source. Ranking by observation rather
+than upload time stops a contributor that uploads often (new translocators /
+traders) but holds an old claim view from overwriting a fresher one (see
 ``_replace_player_claims``). A source that reports an empty claim list is
 treated as a non-observation and left to the previous good source rather than
 wiping the map.
@@ -32,7 +35,18 @@ when (or by whom) a feature was first submitted.
 
 from __future__ import annotations
 
+import re
 from typing import Any, Callable, Dict, List, Optional, Tuple
+
+# Envelope key carrying the UTC date (no time) of the claim snapshot a source's
+# playerClaims reflect.
+PLAYER_CLAIMS_DATE_KEY = "playerClaimsObservedDate"
+_DATE_RE = re.compile(r"^\d{4}-\d{2}-\d{2}$")
+
+
+def observed_date(value: Any) -> Optional[str]:
+    """``value`` if it is a ``YYYY-MM-DD`` date string, else None."""
+    return value if isinstance(value, str) and _DATE_RE.match(value) else None
 
 # doc_key = key in the MapExportDocument; cat = the envelope/category + file
 # discriminator the frontend loads (map-features.<cat>.json).
@@ -119,22 +133,27 @@ def _group_player_claims_by_uid(
 
 
 def _replace_player_claims(
-    wmap: Dict[str, List[Dict[str, Any]]], feats: List[Any]
+    acc: "Accumulator", feats: List[Any], date: Optional[str]
 ) -> None:
-    """Replace the ENTIRE player-claims set with this source's observation.
+    """Replace the ENTIRE player-claims set with this source's observation when
+    it is at least as fresh as the current one.
 
-    Sources are folded oldest-first, so the newest source carrying any player
-    claims is applied last and its set becomes the published truth — the whole
-    category is the *last contribution*, never merged with earlier (staler)
-    sources. A source that reports no usable claims is treated as a
-    non-observation and leaves the previous good set untouched instead of wiping
-    the map."""
+    Freshness is the source's observed date (undated sources rank lowest); on a
+    tie the later-folded (more recently uploaded) source wins. The whole
+    category is one source's observation, never merged with other sources. A
+    source that reports no usable claims is treated as a non-observation and
+    leaves the previous good set untouched instead of wiping the map."""
     by_uid = _group_player_claims_by_uid(feats)
     if not by_uid:
         return
+    rank = date or ""
+    if rank < acc.player_claims_date:
+        return
+    wmap = acc.winners["playerClaims"]
     wmap.clear()
     for uid, boxes in by_uid.items():
         wmap[uid] = list(boxes.values())
+    acc.player_claims_date = rank
 
 
 def _fold_player_claims(
@@ -160,7 +179,7 @@ class Accumulator:
     instead of holding every parsed source document in memory at once. Peak RAM
     is then one source doc + this accumulator, not the sum of all sources."""
 
-    __slots__ = ("winners", "upstream", "world_spawn")
+    __slots__ = ("winners", "upstream", "world_spawn", "player_claims_date")
 
     def __init__(self) -> None:
         self.winners: Dict[str, Dict[FeatureKey, Dict[str, Any]]] = {
@@ -168,6 +187,8 @@ class Accumulator:
         }
         self.upstream: Optional[str] = None
         self.world_spawn: Optional[Dict[str, Any]] = None
+        # Observed date of the winning playerClaims set ("" = undated / none yet).
+        self.player_claims_date: str = ""
 
 
 def new_accumulator() -> Accumulator:
@@ -188,9 +209,9 @@ def fold_document(acc: Accumulator, doc: Dict[str, Any]) -> None:
         if not isinstance(feats, list):
             continue
         if doc_key == "playerClaims":
-            # Whole-category replacement by the last contribution, NOT a per-box
+            # Whole-category replacement by the freshest observation, NOT a per-box
             # or per-player union across sources (see _replace_player_claims).
-            _replace_player_claims(acc.winners[doc_key], feats)
+            _replace_player_claims(acc, feats, observed_date(doc.get(PLAYER_CLAIMS_DATE_KEY)))
             continue
         key_fn = _KEY_FNS[doc_key]
         wmap = acc.winners[doc_key]
@@ -211,6 +232,8 @@ def finalize(acc: Accumulator) -> Dict[str, Any]:
         out["upstream"] = acc.upstream
     if acc.world_spawn is not None:
         out["worldSpawn"] = acc.world_spawn
+    if acc.player_claims_date:
+        out[PLAYER_CLAIMS_DATE_KEY] = acc.player_claims_date
     for doc_key, _cat in CATEGORIES:
         feats: List[Dict[str, Any]] = []
         if doc_key == "playerClaims":
@@ -310,7 +333,8 @@ def reconstruct_document(
     snapshot plus an ordered list of ``deltas`` (ascending ``seq``).
 
     Each delta is applied in order: envelope metadata (``upstream`` /
-    ``worldSpawn``) is overwritten when present, ``upserts`` set features by key,
+    ``worldSpawn`` / ``playerClaimsObservedDate``) is overwritten when present,
+    ``upserts`` set features by key,
     and ``removals`` delete them (playerClaims per-player). The result is a
     normal ``MapExportDocument`` ready to fold into the cross-contributor
     accumulator."""
@@ -324,6 +348,9 @@ def reconstruct_document(
             acc.upstream = delta.get("upstream")
         if isinstance(delta.get("worldSpawn"), dict):
             acc.world_spawn = delta.get("worldSpawn")
+        delta_date = observed_date(delta.get(PLAYER_CLAIMS_DATE_KEY))
+        if delta_date:
+            acc.player_claims_date = delta_date
         ups = delta.get("upserts")
         if isinstance(ups, dict):
             _apply_upserts(acc, ups)

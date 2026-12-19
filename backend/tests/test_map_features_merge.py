@@ -162,3 +162,42 @@ def test_first_seen_utc_is_stripped():
     doc = _doc("2026-02-01T00:00:00Z", [box])
     merged = m.merge_documents([("srcA", doc)])
     assert "firstSeenUtc" not in merged["playerClaims"][0]
+
+
+def _dated(generated, observed, player_claims):
+    d = _doc(generated, player_claims)
+    if observed is not None:
+        d["playerClaimsObservedDate"] = observed
+    return d
+
+
+def test_fresher_observation_beats_more_recent_upload():
+    """A contributor that uploaded last but observed claims earlier must not
+    overwrite the fresher claim set (the missing-new-claim bug)."""
+    fresh = _dated("2026-12-01T00:00:00Z", "2026-12-19", [_claim("NEW", "N", 0, 0, -5, -5, 5, 5)])
+    stale = _dated("2026-12-19T00:00:00Z", "2026-11-01", [_claim("OLD", "O", 0, 0, -5, -5, 5, 5)])
+    merged = m.merge_documents([("srcA", fresh), ("srcB", stale)])
+    assert _player_boxes(merged, "NEW") and not _player_boxes(merged, "OLD")
+    assert merged["playerClaimsObservedDate"] == "2026-12-19"
+
+
+def test_undated_source_never_beats_dated_one():
+    dated = _dated("2026-12-01T00:00:00Z", "2026-12-01", [_claim("A", "A", 0, 0, -5, -5, 5, 5)])
+    undated = _dated("2026-12-19T00:00:00Z", None, [_claim("B", "B", 0, 0, -5, -5, 5, 5)])
+    merged = m.merge_documents([("srcA", dated), ("srcB", undated)])
+    assert _player_boxes(merged, "A") and not _player_boxes(merged, "B")
+
+
+def test_same_observed_date_latest_upload_wins():
+    first = _dated("2026-12-19T01:00:00Z", "2026-12-19", [_claim("A", "A", 0, 0, -5, -5, 5, 5)])
+    second = _dated("2026-12-19T09:00:00Z", "2026-12-19", [_claim("B", "B", 0, 0, -5, -5, 5, 5)])
+    merged = m.merge_documents([("srcA", first), ("srcB", second)])
+    assert _player_boxes(merged, "B") and not _player_boxes(merged, "A")
+
+
+def test_date_only_delta_advances_observed_date():
+    base = _dated("2026-12-01T00:00:00Z", "2026-12-01", [_claim("A", "A", 0, 0, -5, -5, 5, 5)])
+    delta = {"type": "delta", "playerClaimsObservedDate": "2026-12-19", "upserts": {}, "removals": {}}
+    out = m.reconstruct_document(base, [delta])
+    assert out["playerClaimsObservedDate"] == "2026-12-19"
+    assert _player_boxes(out, "A")

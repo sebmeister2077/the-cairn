@@ -158,6 +158,22 @@ def test_empty_delta_is_rejected(backend):
     assert exc.value.status_code == 422
 
 
+def test_claims_observed_date_survives_full_and_date_only_delta(backend):
+    import gzip
+    import json
+    doc = _full_doc([_tl(1, 2)])
+    doc["playerClaimsObservedDate"] = "2026-12-01"
+    cmf._ingest_full(KEY, doc, "h0", "t0")
+    base = json.loads(gzip.decompress(backend.bases[KEY]).decode("utf-8"))
+    assert base["playerClaimsObservedDate"] == "2026-12-01"
+
+    date_only = {"type": "delta", "baseEpoch": 1, "baseVersion": 0,
+                 "playerClaimsObservedDate": "2026-12-19", "upserts": {}, "removals": {}}
+    res = cmf._ingest_delta(KEY, date_only, "h1", "t1")
+    assert res["version"] == 1
+    assert backend.deltas[KEY][1]["playerClaimsObservedDate"] == "2026-12-19"
+
+
 def test_full_after_deltas_replaces_and_bumps_epoch(backend):
     cmf._ingest_full(KEY, _full_doc([_tl(1, 2)]), "hashA", "t0")
     d = {"type": "delta", "baseEpoch": 1, "baseVersion": 0, "upserts": {"translocators": [_tl(3, 4)]}, "removals": {}}

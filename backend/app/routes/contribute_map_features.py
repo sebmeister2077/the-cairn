@@ -185,6 +185,9 @@ def _filter_document(doc: Dict[str, Any]) -> tuple[Dict[str, Any], int, int]:
     for meta in ("generatedUtc", "upstream", "worldSpawn"):
         if doc.get(meta) is not None:
             out[meta] = doc[meta]
+    claims_date = map_features_merge.observed_date(doc.get(map_features_merge.PLAYER_CLAIMS_DATE_KEY))
+    if claims_date:
+        out[map_features_merge.PLAYER_CLAIMS_DATE_KEY] = claims_date
     received = accepted = 0
     for doc_key, _cat in map_features_merge.CATEGORIES:
         feats = doc.get(doc_key)
@@ -505,7 +508,11 @@ def _ingest_delta(
 
     upserts, up_received, up_accepted = _filter_upserts(payload.get("upserts"))
     removals, rem_count = _sanitize_removals(payload.get("removals"))
-    if up_accepted == 0 and rem_count == 0:
+    claims_date = map_features_merge.observed_date(
+        payload.get(map_features_merge.PLAYER_CLAIMS_DATE_KEY)
+    )
+    # A date-only delta is valid: the contributor re-confirmed an unchanged claim set.
+    if up_accepted == 0 and rem_count == 0 and not claims_date:
         raise HTTPException(status_code=422, detail="delta carries no changes")
 
     result_hash = _str_or_none(payload.get("resultHash")) or client_hash
@@ -513,6 +520,8 @@ def _ingest_delta(
     for meta in ("generatedUtc", "upstream", "worldSpawn"):
         if payload.get(meta) is not None:
             delta_obj[meta] = payload[meta]
+    if claims_date:
+        delta_obj[map_features_merge.PLAYER_CLAIMS_DATE_KEY] = claims_date
     if result_hash:
         delta_obj["resultHash"] = result_hash
     delta_obj["upserts"] = upserts

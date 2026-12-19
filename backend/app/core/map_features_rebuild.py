@@ -343,6 +343,10 @@ def _stable_data_hash(merged: Dict[str, Any]) -> str:
         "upstream": merged.get("upstream"),
         "worldSpawn": merged.get("worldSpawn"),
     }
+    # Only when present, so the hash of an undated dataset is unchanged.
+    claims_date = merged.get(map_features_merge.PLAYER_CLAIMS_DATE_KEY)
+    if claims_date:
+        payload[map_features_merge.PLAYER_CLAIMS_DATE_KEY] = claims_date
     for doc_key, _cat in map_features_merge.CATEGORIES:
         payload[doc_key] = merged.get(doc_key, [])
     blob = json.dumps(payload, sort_keys=True, separators=(",", ":"), ensure_ascii=False)
@@ -397,6 +401,8 @@ def _feature_file(cat: str, merged: Dict[str, Any], doc_key: str, now_iso: str) 
         env["upstream"] = merged["upstream"]
     if merged.get("worldSpawn") is not None:
         env["worldSpawn"] = merged["worldSpawn"]
+    if doc_key == "playerClaims" and merged.get(map_features_merge.PLAYER_CLAIMS_DATE_KEY):
+        env["observedDate"] = merged[map_features_merge.PLAYER_CLAIMS_DATE_KEY]
     return env
 
 
