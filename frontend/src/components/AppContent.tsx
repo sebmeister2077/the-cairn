@@ -1319,6 +1319,7 @@ export function AppContent() {
               </ErrorBoundary>
             }
           />
+          <Route path="/tools" element={<Navigate to="/tools/tunnel-previewer" replace />} />
           <Route
             path="/tools/tunnel-previewer"
             element={
