@@ -1,11 +1,13 @@
 /**
  * Admin: User-contributed Translocators (route: /audit/translocators).
  *
- * Two stacked cards:
+ * Three stacked cards:
  *   1. Live user-contributed translocators — one row per still-present
  *      segment, with contributor / submission stats / coordinates and
  *      single + by-user delete actions.
- *   2. Recent audit feed (latest 100 mutations: add, admin_delete).
+ *   2. Boat-friendly translocators (sailboat planner portals) — count,
+ *      coordinates and un-mark action.
+ *   3. Recent audit feed (latest 100 mutations: add, admin_delete).
  *
  * Both views require the env-var admin API key.
  */
@@ -21,6 +23,7 @@ import {
   type TranslocatorAuditEntry,
 } from "@/lib/helpers/api";
 import { TRANSLOCATORS_QUERY_KEY } from "@/hooks/useOverlayData";
+import { BoatFriendlyTLsCard } from "@/components/admin/translocators/BoatFriendlyTLsCard";
 import { formatTimestamp } from "@/lib/formatting/dateFormat";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
@@ -70,6 +73,7 @@ export function AdminTranslocatorsPage() {
       </div>
 
       <LiveTranslocatorsCard />
+      <BoatFriendlyTLsCard />
       <TranslocatorAuditCard />
     </div>
   );
