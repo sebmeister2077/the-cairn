@@ -114,6 +114,8 @@ import { ErrorBoundary } from "./other/ErrorBoundary";
 import { ToolsAlloyCalculatorPage } from "@/pages/tools/ToolsAlloyCalculatorPage";
 import { ToolsCharcoalCalculatorPage } from "@/pages/tools/ToolsCharcoalCalculatorPage";
 import { ToolsRapidsCalculatorPage } from "@/pages/tools/ToolsRapidsCalculatorPage";
+import { type InviteClaim, InviteClaimCard } from "@/components/other/InviteClaimCard";
+import { AppContentFooter } from "@/components/other/AppContentFooter";
 
 const BASE_CATEGORIES = [
   { value: "/general", labelKey: "app.nav.categories.general" },
@@ -441,11 +443,7 @@ export function AppContent() {
   // Tracks the auto-claim splash. Shown briefly on first visit while we
   // fetch a free key from the public default invite. The dialog is
   // non-interactive — it appears, runs, and disappears on success.
-  const [inviteClaim, setInviteClaim] = useState<{
-    token: string;
-    status: "pending" | "error";
-    error?: string;
-  } | null>(null);
+  const [inviteClaim, setInviteClaim] = useState<InviteClaim | null>(null);
   // Default-public invite discovered from the backend. Used to auto-claim
   // a key for any visitor without one. Kept in state only to gate the
   // "no invite available, contact admin" fallback notice.
@@ -524,6 +522,7 @@ export function AppContent() {
 
   const isTopsPage = activeSub === NavigationRoutes.Multiplayer.TOPSMap;
   const isToolsPage = activeCategory === "/tools";
+  const isUsagePage = activeCategory === "/usage";
 
   useEffect(() => {
     if (!isTopsPage) return;
@@ -988,6 +987,7 @@ export function AppContent() {
           // The TOPS map uses a sidebar + map layout that benefits from the extra width.
           isTopsPage && "max-w-12xl",
           isToolsPage && "max-w-8xl",
+          isUsagePage && "max-w-8xl",
         )}
       >
         {authRejected && (
@@ -1547,62 +1547,7 @@ export function AppContent() {
           />
         </Routes>
       </main>
-      <footer className="border-t mt-8">
-        <div className="container mx-auto px-4 py-4 text-xs text-muted-foreground flex flex-wrap items-center justify-between gap-2">
-          <span>{t("app.footer.fanProject")}</span>
-          <span className="flex gap-3">
-            <NavLink
-              to="/blog"
-              className="hover:text-foreground underline-offset-2 hover:underline"
-            >
-              {t("app.footer.blog")}
-            </NavLink>
-            <NavLink
-              to="/privacy"
-              className="hover:text-foreground underline-offset-2 hover:underline"
-            >
-              {t("app.footer.privacy")}
-            </NavLink>
-            <NavLink
-              to="/terms"
-              className="hover:text-foreground underline-offset-2 hover:underline"
-            >
-              {t("app.footer.terms")}
-            </NavLink>
-            <a
-              href="https://github.com/sebmeister2077/the-cairn"
-              target="_blank"
-              rel="noopener noreferrer"
-              className="hover:text-foreground underline-offset-2 hover:underline"
-            >
-              {t("app.footer.sourceCode")}
-            </a>
-            <button
-              type="button"
-              onClick={contact.openDialog}
-              className="hover:text-foreground underline-offset-2 hover:underline cursor-pointer"
-            >
-              {t("app.footer.contact")}
-            </button>
-            {hasSupport && (
-              <button
-                type="button"
-                onClick={support.openDialog}
-                className="hover:text-foreground underline-offset-2 hover:underline cursor-pointer"
-              >
-                {t("app.footer.support")}
-              </button>
-            )}
-            <button
-              type="button"
-              onClick={openCookieSettings}
-              className="hover:text-foreground underline-offset-2 hover:underline cursor-pointer"
-            >
-              {t("app.footer.cookies")}
-            </button>
-          </span>
-        </div>
-      </footer>
+      <AppContentFooter />
       <ContactDialog open={contact.open} onClose={contact.closeDialog} />
       <SupportDialog open={support.open} onClose={support.closeDialog} />
       <ApiKeyDialog
@@ -1624,36 +1569,7 @@ export function AppContent() {
       {/* Auto-claim splash. Non-interactive: appears while we silently fetch
           a free key for first-time visitors and auto-dismisses on success.
           Only the error state offers a button (to close the splash). */}
-      {inviteClaim && (
-        <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/50 p-4">
-          <Card className="w-full max-w-sm">
-            <CardHeader>
-              <CardTitle>
-                {inviteClaim.status === "error" ? "Setup failed" : "Setting up…"}
-              </CardTitle>
-            </CardHeader>
-            <CardContent className="space-y-4">
-              {inviteClaim.status === "pending" && (
-                <p className="text-sm text-muted-foreground text-center py-2">
-                  One moment while we get you ready…
-                </p>
-              )}
-              {inviteClaim.status === "error" && (
-                <>
-                  <p className="text-sm text-destructive">{inviteClaim.error}</p>
-                  <p className="text-xs text-muted-foreground">
-                    Please try refreshing the page, or contact an administrator if the problem
-                    persists.
-                  </p>
-                  <Button variant="outline" onClick={() => setInviteClaim(null)} className="w-full">
-                    Close
-                  </Button>
-                </>
-              )}
-            </CardContent>
-          </Card>
-        </div>
-      )}
+      {inviteClaim && <InviteClaimCard inviteClaim={inviteClaim} setInviteClaim={setInviteClaim} />}
       <CookieConsent />
     </div>
   );
