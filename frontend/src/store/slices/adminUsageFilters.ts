@@ -52,6 +52,9 @@ export type AdminUsageFilters = {
     accountsMinActivityGapSeconds: number;
 
     mapLayer: MapLayerFilters;
+
+    /** Admin activity section: restrict to one admin's API key id. ``null`` = all. */
+    adminActivityActor: string | null;
 };
 
 export const DEFAULT_ADMIN_USAGE_FILTERS: AdminUsageFilters = {
@@ -63,6 +66,7 @@ export const DEFAULT_ADMIN_USAGE_FILTERS: AdminUsageFilters = {
         timelineMode: "enables",
         minActivityGapSeconds: 0,
     },
+    adminActivityActor: null,
 };
 
 export const adminUsageFiltersSlice = createSlice({
@@ -107,6 +111,9 @@ export const adminUsageFiltersSlice = createSlice({
         setAccountsMinActivityGap(state, action: PayloadAction<number>) {
             state.accountsMinActivityGapSeconds = Math.max(0, action.payload);
         },
+        setAdminActivityActor(state, action: PayloadAction<string | null>) {
+            state.adminActivityActor = action.payload || null;
+        },
     },
     extraReducers: (builder) => {
         builder.addCase(hydrateRoot, (state, action) => {
@@ -138,4 +145,5 @@ export const {
     setMapLayerMinActivityGap,
     setAccountsExcludeUnused,
     setAccountsMinActivityGap,
+    setAdminActivityActor,
 } = adminUsageFiltersSlice.actions;

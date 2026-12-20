@@ -4404,6 +4404,10 @@ export interface UsageContributions extends UsageWindow {
 
 export interface UsageAdminActivity extends UsageWindow {
     granularity: UsageGranularity;
+    /** Echo of the applied actor filter; ``null`` = all admins. */
+    actor_api_key_id: string | null;
+    /** Admins active in the window (ignores the actor filter). */
+    actors: Array<{ actor_api_key_id: string; display_name: string | null; count: number }>;
     buckets: Array<{ bucket: string; action: string; count: number }>;
     recent: Array<{
         id: number;
@@ -4659,8 +4663,8 @@ export const adminUsage = {
         _usageGet<UsageHeatmap>("heatmap", { from: p.from, to: p.to, category: p.category }, signal),
     contributions: (p: UsageGranularityParams, signal?: AbortSignal) =>
         _usageGet<UsageContributions>("contributions", { from: p.from, to: p.to, granularity: p.granularity }, signal),
-    adminActivity: (p: UsageGranularityParams & { limit_recent?: number }, signal?: AbortSignal) =>
-        _usageGet<UsageAdminActivity>("admin-activity", { from: p.from, to: p.to, granularity: p.granularity, limit_recent: p.limit_recent }, signal),
+    adminActivity: (p: UsageGranularityParams & { limit_recent?: number; actor_api_key_id?: string | null }, signal?: AbortSignal) =>
+        _usageGet<UsageAdminActivity>("admin-activity", { from: p.from, to: p.to, granularity: p.granularity, limit_recent: p.limit_recent, actor_api_key_id: p.actor_api_key_id }, signal),
     queueVelocity: (p: UsageWindowParams, signal?: AbortSignal) =>
         _usageGet<UsageQueueVelocity>("queue-velocity", { from: p.from, to: p.to }, signal),
     downloads: (p: UsageGranularityParams & { limit_recent?: number }, signal?: AbortSignal) =>

@@ -483,27 +483,55 @@ async def usage_admin_activity(
     to: Optional[str] = Query(None),
     granularity: str = Query("day"),
     limit_recent: int = Query(50, ge=1, le=200),
+    actor_api_key_id: Optional[str] = Query(None, max_length=64),
 ) -> dict:
     _ensure_db()
     start, end = _resolve_window(frm, to)
     gran = _resolve_granularity(granularity)
-    cache_key = ("admin-activity", _iso(start), _iso(end), gran, int(limit_recent))
+    actor = (actor_api_key_id or "").strip() or None
+    cache_key = ("admin-activity", _iso(start), _iso(end), gran, int(limit_recent), actor or "")
     cached = _cache_get(cache_key)
     if cached is not None:
         return cached
 
+    actor_sql = " AND actor_api_key_id = %s" if actor else ""
+    actor_params: List[Any] = [actor] if actor else []
+
     with db.get_conn() as conn:
         with conn.cursor(cursor_factory=psycopg2.extras.RealDictCursor) as cur:
+            # Admins active in the window (unfiltered) so the UI can offer
+            # them as filter options alongside a display name when known.
             cur.execute(
-                """SELECT date_trunc(%s, created_at) AS bucket,
+                """SELECT ue.actor_api_key_id AS actor_api_key_id,
+                          u.display_name AS display_name,
+                          COUNT(*)::int AS count
+                       FROM usage_events ue
+                       LEFT JOIN users u ON u.api_key_id::text = ue.actor_api_key_id
+                      WHERE ue.category = 'admin'
+                        AND ue.created_at >= %s AND ue.created_at < %s
+                        AND ue.actor_api_key_id IS NOT NULL
+                   GROUP BY ue.actor_api_key_id, u.display_name
+                   ORDER BY count DESC""",
+                (start, end),
+            )
+            actors = [
+                {
+                    "actor_api_key_id": str(r["actor_api_key_id"]),
+                    "display_name": r["display_name"],
+                    "count": int(r["count"]),
+                }
+                for r in cur.fetchall()
+            ]
+            cur.execute(
+                f"""SELECT date_trunc(%s, created_at) AS bucket,
                           event_type AS action,
                           COUNT(*)::int AS count
                        FROM usage_events
                       WHERE category = 'admin'
-                        AND created_at >= %s AND created_at < %s
+                        AND created_at >= %s AND created_at < %s{actor_sql}
                    GROUP BY bucket, action
                    ORDER BY bucket, action""",
-                (gran, start, end),
+                [gran, start, end, *actor_params],
             )
             buckets = [
                 {
@@ -514,14 +542,14 @@ async def usage_admin_activity(
                 for r in cur.fetchall()
             ]
             cur.execute(
-                """SELECT id, created_at, event_type AS action,
+                f"""SELECT id, created_at, event_type AS action,
                           actor_api_key_id, metadata
                        FROM usage_events
                       WHERE category = 'admin'
-                        AND created_at >= %s AND created_at < %s
+                        AND created_at >= %s AND created_at < %s{actor_sql}
                    ORDER BY created_at DESC
                       LIMIT %s""",
-                (start, end, int(limit_recent)),
+                [start, end, *actor_params, int(limit_recent)],
             )
             recent = [
                 {
@@ -538,6 +566,8 @@ async def usage_admin_activity(
         "from": _iso(start),
         "to": _iso(end),
         "granularity": gran,
+        "actor_api_key_id": actor,
+        "actors": actors,
         "buckets": buckets,
         "recent": recent,
     }
