@@ -1,8 +1,8 @@
 import { NavLink } from "react-router-dom";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
+import { CONTACT_EMAIL } from "./TermsPage";
 
 const LAST_UPDATED = "7 августа 2026";
-const CONTACT_EMAIL = "vswaypoint.jokingly672@passinbox.com";
 
 export function TermsPageRu() {
   return (

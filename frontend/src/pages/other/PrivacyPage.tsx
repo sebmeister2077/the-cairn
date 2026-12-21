@@ -1,10 +1,9 @@
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
 import { useTranslation } from "@/lib/i18n";
 import { PrivacyPageRu } from "./PrivacyPage.ru";
+import { CONTACT_EMAIL } from "./TermsPage";
 
 const LAST_UPDATED = "November 30, 2026";
-const CONTACT_EMAIL = "vswaypoint.jokingly672@passinbox.com";
-
 export function PrivacyPage() {
   const { locale } = useTranslation();
   if (locale === "ru") return <PrivacyPageRu />;
@@ -144,20 +143,20 @@ export function PrivacyPage() {
               of device characteristics (graphics card and rendering output, screen size, CPU/memory
               class, time zone, languages, installed fonts). They are kept only in memory in your
               browser and sent in the{" "}
-              <code className="rounded bg-muted px-1 text-xs">X-Client-FP</code> header. We
-              re-hash them with a secret salt before storing them; the raw values are never stored.
-              We use them for two purposes:
+              <code className="rounded bg-muted px-1 text-xs">X-Client-FP</code> header. We re-hash
+              them with a secret salt before storing them; the raw values are never stored. We use
+              them for two purposes:
               <ul className="list-disc pl-5 mt-1 space-y-1">
                 <li>
                   <strong>Abuse prevention</strong> (legitimate interest): always sent when you
-                  claim an API key, so we can tell when one browser keeps creating new accounts
-                  and, after manual admin review, block it from creating more.
+                  claim an API key, so we can tell when one browser keeps creating new accounts and,
+                  after manual admin review, block it from creating more.
                 </li>
                 <li>
                   <strong>Usage analytics</strong> (only after you accept the storage notice):
                   attached to other requests and to the usage log (section 4c) so we can estimate
-                  how many real people use the Service, rather than counting every new API key or
-                  IP address as a new person.
+                  how many real people use the Service, rather than counting every new API key or IP
+                  address as a new person.
                 </li>
               </ul>
               The fingerprint can link API keys created in the same browser. It is visible only to

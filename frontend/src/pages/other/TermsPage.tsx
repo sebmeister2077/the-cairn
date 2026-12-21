@@ -3,7 +3,7 @@ import { useTranslation } from "@/lib/i18n";
 import { TermsPageRu } from "./TermsPage.ru";
 
 const LAST_UPDATED = "August 10, 2026";
-const CONTACT_EMAIL = "vswaypoint.jokingly672@passinbox.com";
+export const CONTACT_EMAIL = "contact@the-cairn.com";
 
 export function TermsPage() {
   const { locale } = useTranslation();
