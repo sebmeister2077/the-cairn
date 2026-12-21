@@ -1,7 +1,7 @@
 import { useEffect, useRef } from "react";
 import { useLocation } from "react-router-dom";
 import { API_BASE } from "@/lib/helpers/api";
-import { apiFetch, peekFingerprintFor } from "@/lib/helpers/http";
+import { apiFetch, sendOnUnload } from "@/lib/helpers/http";
 import { hasAcceptedStorage } from "@/lib/helpers/consent";
 import { describePath, type PathDescriptor } from "@/lib/helpers/pageTracking";
 
@@ -15,8 +15,9 @@ import { describePath, type PathDescriptor } from "@/lib/helpers/pageTracking";
  *  - the buffer reaches ``MAX_BUFFER`` entries
  *  - ``FLUSH_INTERVAL_MS`` elapses since the first queued entry
  *  - the tab becomes hidden (``visibilitychange``) or is unloaded
- *    (``pagehide``) — at which point we use ``navigator.sendBeacon``
- *    so the batch survives the navigation away
+ *    (``pagehide``) — at which point we use ``sendOnUnload`` (a
+ *    synchronous keepalive fetch that keeps the auth headers) so the
+ *    batch survives the navigation away
  *
  * Consecutive duplicates of the same normalized template are
  * suppressed (one row per session of staring at a page is enough).
@@ -34,7 +35,7 @@ export function PageViewTracker(): null {
   const flushTimer = useRef<number | null>(null);
   const navTimer = useRef<number | null>(null);
 
-  const flush = (useBeacon: boolean) => {
+  const flush = (onLifecycle: boolean) => {
     if (flushTimer.current !== null) {
       window.clearTimeout(flushTimer.current);
       flushTimer.current = null;
@@ -42,7 +43,7 @@ export function PageViewTracker(): null {
     if (buffer.current.length === 0) return;
     const batch = buffer.current;
     buffer.current = [];
-    sendBatch(batch, useBeacon).catch(() => {
+    sendBatch(batch, onLifecycle).catch(() => {
       /* swallow — telemetry is best-effort */
     });
   };
@@ -106,30 +107,20 @@ export function PageViewTracker(): null {
   return null;
 }
 
-async function sendBatch(entries: PathDescriptor[], useBeacon: boolean): Promise<void> {
+async function sendBatch(entries: PathDescriptor[], onLifecycle: boolean): Promise<void> {
   if (entries.length === 0) return;
   const url = `${API_BASE}/usage/page-views`;
   const events = entries.map((e) => (e.ref ? { path: e.template, ref: e.ref } : { path: e.template }));
-  const body = JSON.stringify({ events });
 
-  // Beacon is fire-and-forget and survives ``pagehide`` — ideal for the
-  // unload path, but it can't carry headers, so when a signed-in user
-  // navigates away their final batch goes anonymously and the fingerprint
-  // rides in the body instead. (Trade-off accepted: only the last batch.)
-  if (useBeacon && typeof navigator !== "undefined" && "sendBeacon" in navigator) {
-    try {
-      const fp = peekFingerprintFor();
-      const blob = new Blob([fp ? JSON.stringify({ events, fp }) : body], { type: "application/json" });
-      if (navigator.sendBeacon(url, blob)) return;
-    } catch {
-      /* fall through to fetch */
-    }
-  }
+  // Tab hide / unload: dispatch synchronously so the batch survives, while
+  // keeping the auth headers (every tab switch lands here, so a header-less
+  // beacon would anonymise a large share of signed-in views).
+  if (onLifecycle && sendOnUnload(url, { events })) return;
 
   await apiFetch(url, {
     method: "POST",
     headers: { "Content-Type": "application/json" },
-    body,
+    body: JSON.stringify({ events }),
     keepalive: true,
     credentials: "same-origin",
   });

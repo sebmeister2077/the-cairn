@@ -4486,6 +4486,8 @@ export interface UsagePageEntities extends UsageWindow {
         distinct_actors: number;
         distinct_ips: number;
         distinct_fps: number;
+        /** Views with no signed-in actor (not reflected in ``distinct_actors``). */
+        anonymous_views: number;
     }>;
 }
 

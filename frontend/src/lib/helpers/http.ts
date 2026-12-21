@@ -196,3 +196,54 @@ export async function apiFetch(input: string, init: ApiFetchInit = {}): Promise<
 
     return fetch(url, { ...httpDefaults.init, ...rest, headers: merged });
 }
+
+const KEEPALIVE_SUPPORTED =
+    typeof fetch === "function" && typeof Request !== "undefined" && "keepalive" in Request.prototype;
+
+/**
+ * Fire-and-forget JSON POST for page-lifecycle handlers (``visibilitychange``
+ * → hidden, ``pagehide``). Unlike {@link apiFetch} it dispatches
+ * synchronously — no awaited header providers — as a ``keepalive`` fetch, so
+ * it survives the page unloading while still carrying X-API-Key /
+ * X-Client-FP and the event stays attributed to the signed-in account.
+ *
+ * Only when keepalive fetch is unavailable does it fall back to
+ * ``navigator.sendBeacon``, which can't carry headers: the fingerprint then
+ * rides in the body as ``fp`` and the server records the event anonymously.
+ * Returns ``false`` if nothing could be dispatched.
+ */
+export function sendOnUnload(input: string, payload: Record<string, unknown>): boolean {
+    const url = resolveApiUrl(input);
+    const fp = peekFingerprintFor();
+    if (KEEPALIVE_SUPPORTED) {
+        try {
+            const headers: Record<string, string> = { "Content-Type": "application/json" };
+            if (isApiUrl(url)) {
+                Object.assign(headers, authHeaders());
+                if (fp) headers[FINGERPRINT_HEADER] = fp;
+            }
+            fetch(url, {
+                ...httpDefaults.init,
+                method: "POST",
+                headers,
+                body: JSON.stringify(payload),
+                keepalive: true,
+                credentials: "same-origin",
+            }).catch(() => {
+                /* best-effort */
+            });
+            return true;
+        } catch {
+            /* fall through to beacon */
+        }
+    }
+    if (typeof navigator !== "undefined" && "sendBeacon" in navigator) {
+        try {
+            const body = JSON.stringify(fp ? { ...payload, fp } : payload);
+            return navigator.sendBeacon(url, new Blob([body], { type: "application/json" }));
+        } catch {
+            return false;
+        }
+    }
+    return false;
+}

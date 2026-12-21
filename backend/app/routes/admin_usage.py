@@ -1111,8 +1111,9 @@ async def usage_page_entities(
 
     ``page.view`` rows for these routes carry the raw entity id in
     ``metadata->>'ref'``; this groups by that ref, counts views / distinct
-    actors / distinct IPs, and joins :data:`page_entity_labels` for the
-    human-readable name reported by the item/player pages.
+    actors / distinct IPs / views with no actor (``anonymous_views`` —
+    ``distinct_actors`` ignores those), and joins :data:`page_entity_labels`
+    for the human-readable name reported by the item/player pages.
     """
     if path not in _ENTITY_PATHS:
         raise HTTPException(status_code=400, detail="unsupported entity path")
@@ -1131,13 +1132,16 @@ async def usage_page_entities(
                           e.distinct_actors AS distinct_actors,
                           e.distinct_ips AS distinct_ips,
                           e.distinct_fps AS distinct_fps,
+                          e.anonymous_views AS anonymous_views,
                           l.label AS label
                      FROM (
                         SELECT metadata->>'ref' AS ref,
                                COUNT(*)::int AS views,
                                COUNT(DISTINCT actor_api_key_id)::int AS distinct_actors,
                                COUNT(DISTINCT ip_hash)::int AS distinct_ips,
-                               COUNT(DISTINCT fp_hash)::int AS distinct_fps
+                               COUNT(DISTINCT fp_hash)::int AS distinct_fps,
+                               COUNT(*) FILTER (WHERE actor_api_key_id IS NULL)::int
+                                   AS anonymous_views
                           FROM usage_events
                          WHERE event_type = 'page.view'
                            AND created_at >= %s AND created_at < %s
@@ -1160,6 +1164,7 @@ async def usage_page_entities(
                     "distinct_actors": int(r["distinct_actors"] or 0),
                     "distinct_ips": int(r["distinct_ips"] or 0),
                     "distinct_fps": int(r["distinct_fps"] or 0),
+                    "anonymous_views": int(r["anonymous_views"] or 0),
                 }
                 for r in cur.fetchall()
             ]
