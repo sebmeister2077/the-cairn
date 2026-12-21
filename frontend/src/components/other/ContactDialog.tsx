@@ -13,16 +13,14 @@ import { useTranslation } from "@/lib/i18n";
 
 const DISCORD_USERNAME = "vintagecreeper";
 
-interface ContactDialogProps {
-  open: boolean;
-  onClose: () => void;
-}
+interface ContactDialogProps {}
 
-export function ContactDialog({ open, onClose }: ContactDialogProps) {
+export function ContactDialog({}: ContactDialogProps) {
   const { t } = useTranslation();
+  const { closeDialog, open, openDialog } = useContactDialog();
   const { copied, copy } = useCopy();
   return (
-    <Dialog open={open} onOpenChange={(o) => !o && onClose()}>
+    <Dialog open={open} onOpenChange={(o) => !o && closeDialog()}>
       <DialogContent className="max-w-sm">
         <DialogHeader>
           <DialogTitle>{t("app.contactDialog.title")}</DialogTitle>

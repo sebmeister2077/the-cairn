@@ -11,16 +11,14 @@ import { Button } from "@/components/ui/button";
 import { KOFI_URL } from "@/lib/helpers/support-links";
 import { useTranslation } from "@/lib/i18n";
 
-interface SupportDialogProps {
-  open: boolean;
-  onClose: () => void;
-}
+interface SupportDialogProps {}
 
-export function SupportDialog({ open, onClose }: SupportDialogProps) {
+export function SupportDialog({}: SupportDialogProps) {
   const { t } = useTranslation();
+  const { closeDialog, open, openDialog } = useSupportDialog();
   if (!KOFI_URL) return null;
   return (
-    <Dialog open={open} onOpenChange={(o) => !o && onClose()}>
+    <Dialog open={open} onOpenChange={(o) => !o && closeDialog()}>
       <DialogContent className="max-w-sm">
         <DialogHeader>
           <DialogTitle>{t("app.support.dialogTitle")}</DialogTitle>

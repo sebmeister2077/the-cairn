@@ -27,6 +27,7 @@ import { MONTH_MS } from "@/lib/constants/time";
 import { Info } from "lucide-react";
 import { useState } from "react";
 import { useSearchParams } from "react-router-dom";
+import { useReduxState } from "@/store/hooks";
 /**
  * Admin "Usage" dashboard.
  *
@@ -88,7 +89,9 @@ function defaultWindow(): Pick<UsageSectionProps, "from" | "to"> {
 
 const VALID_SECTIONS = new Set<string>(SECTIONS.map((s) => s.key));
 
-export function AdminUsagePage({ promoOnly = false }: { promoOnly?: boolean }) {
+export function AdminUsagePage() {
+  const isAdmin = useReduxState("auth.isAdmin");
+  const promoOnly = !isAdmin;
   const [searchParams, setSearchParams] = useSearchParams();
   // When restricted to promo analytics (e.g. a non-admin ``manage_promos``
   // holder), only the Promo tab is available.
@@ -140,18 +143,33 @@ export function AdminUsagePage({ promoOnly = false }: { promoOnly?: boolean }) {
                   >
                     <Info className="size-4" aria-hidden="true" />
                   </PopoverTrigger>
-                  <PopoverContent side="bottom" align="start" className="max-h-[70vh] w-80 max-w-[90vw] space-y-2 overflow-y-auto text-xs">
+                  <PopoverContent
+                    side="bottom"
+                    align="start"
+                    className="max-h-[70vh] w-80 max-w-[90vw] space-y-2 overflow-y-auto text-xs"
+                  >
                     <p className="font-semibold">How users are counted</p>
-                    <p><strong>API key:</strong> distinct keys; one person may have multiple keys.</p>
-                    <p><strong>IP:</strong> distinct hashed IP addresses; shared networks and IP changes affect the count.</p>
-                    <p><strong>Fingerprint:</strong> distinct browser fingerprints, not necessarily distinct people.</p>
+                    <p>
+                      <strong>API key:</strong> distinct keys; one person may have multiple keys.
+                    </p>
+                    <p>
+                      <strong>IP:</strong> distinct hashed IP addresses; shared networks and IP
+                      changes affect the count.
+                    </p>
+                    <p>
+                      <strong>Fingerprint:</strong> distinct browser fingerprints, not necessarily
+                      distinct people.
+                    </p>
                     <p>
                       <strong>Merged:</strong> an estimate that groups keys sharing a fingerprint,
                       or fingerprints sharing both a hardware fingerprint and an IP. An IP alone
                       does not merge identified users. Anonymous IP-only activity is counted
-                      separately only if no identified activity shares that IP in the same time bucket.
+                      separately only if no identified activity shares that IP in the same time
+                      bucket.
                     </p>
-                    <p>For example, two keys seen with the same fingerprint count as one merged user.</p>
+                    <p>
+                      For example, two keys seen with the same fingerprint count as one merged user.
+                    </p>
                     <p className="text-muted-foreground">
                       Fingerprints can change or match different devices. Historical data and
                       visitors without analytics consent may not have one.

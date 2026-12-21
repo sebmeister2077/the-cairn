@@ -243,7 +243,7 @@ export function AccountPage() {
     );
   }
 
-  if (!user) return null;
+  if (!user) return <></>;
 
   return (
     <div className="space-y-6">
