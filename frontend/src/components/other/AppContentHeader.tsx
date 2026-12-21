@@ -18,6 +18,7 @@ import { useAppSelector, useReduxState } from "@/store/hooks";
 import { useQuery } from "@tanstack/react-query";
 import { Menu } from "lucide-react";
 import { NavLink, useLocation, useNavigate } from "react-router-dom";
+import { HeaderNavLink } from "@/components/other/HeaderNavLink";
 
 type StaticNavLabelKey =
   | "app.nav.categories.general"
@@ -200,35 +201,29 @@ export function AppContentHeader({
           )}
           {/* Full action row — desktop only. */}
           <div className="hidden items-center gap-2 md:flex">
-            <NavLink to="/general">
-              <Button variant="ghost" size="sm" title={t("app.header.aboutTitle")}>
-                <span aria-hidden="true" className="mr-1">
-                  &#9432;
-                </span>
-                {t("app.header.about")}
-              </Button>
-            </NavLink>
+            <HeaderNavLink to="/general" title={t("app.header.aboutTitle")}>
+              <span aria-hidden="true" className="mr-1">
+                &#9432;
+              </span>
+              {t("app.header.about")}
+            </HeaderNavLink>
 
-            <NavLink to="/preferences">
-              <Button variant="ghost" size="sm" title={t("app.header.preferencesTitle")}>
-                {t("app.header.preferences")}
-              </Button>
-            </NavLink>
-            <NavLink to="/account">
-              <Button variant="ghost" size="sm" className="relative">
-                {t("app.header.account")}
-                {needsRegister && (
-                  <span
-                    aria-label={t("app.header.accountSetupRequired")}
-                    title={t("app.header.finishAccountSetup")}
-                    className="absolute -top-0.5 -right-0.5 flex size-2.5"
-                  >
-                    <span className="absolute inline-flex h-full w-full animate-ping rounded-full bg-amber-400 opacity-75" />
-                    <span className="relative inline-flex size-2.5 rounded-full bg-amber-500 ring-2 ring-background" />
-                  </span>
-                )}
-              </Button>
-            </NavLink>
+            <HeaderNavLink to="/preferences" title={t("app.header.preferencesTitle")}>
+              {t("app.header.preferences")}
+            </HeaderNavLink>
+            <HeaderNavLink to="/account" className="relative">
+              {t("app.header.account")}
+              {needsRegister && (
+                <span
+                  aria-label={t("app.header.accountSetupRequired")}
+                  title={t("app.header.finishAccountSetup")}
+                  className="absolute -top-0.5 -right-0.5 flex size-2.5"
+                >
+                  <span className="absolute inline-flex h-full w-full animate-ping rounded-full bg-amber-400 opacity-75" />
+                  <span className="relative inline-flex size-2.5 rounded-full bg-amber-500 ring-2 ring-background" />
+                </span>
+              )}
+            </HeaderNavLink>
             <Button variant="ghost" size="sm" onClick={() => setKeyOpen(true)}>
               {t("app.header.apiKey")}
             </Button>
