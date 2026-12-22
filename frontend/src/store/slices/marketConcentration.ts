@@ -14,8 +14,8 @@ export interface MarketConcentrationState {
 }
 
 export const DEFAULT_MARKET_CONCENTRATION: MarketConcentrationState = {
-    minTrades: 3,
-    minSharePct: 40,
+    minTrades: 1,
+    minSharePct: 1,
 };
 
 /** Coerce stored/partial data into the current shape with sane bounds. */
