@@ -49,3 +49,26 @@ export type GroupingFileEvent =
 export function recordGroupingFileEvent(event: GroupingFileEvent): void {
     postUsageEvent("/usage/grouping-event", event);
 }
+
+export interface ConverterItemRef {
+    id: number;
+    name: string;
+}
+
+export type ConverterEvent =
+    | {
+          action: "convert";
+          have: ConverterItemRef[];
+          want: ConverterItemRef;
+          basis: string;
+          window: string;
+          gears: number;
+      }
+    | { action: "quick_pick"; want: ConverterItemRef }
+    | { action: "swap" }
+    | { action: "shared_open"; lines: number; has_want: boolean };
+
+/** Market Item Converter interaction. */
+export function recordConverterEvent(event: ConverterEvent): void {
+    postUsageEvent("/usage/converter-event", event);
+}

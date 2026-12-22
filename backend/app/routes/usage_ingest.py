@@ -698,6 +698,116 @@ async def record_grouping_event(
 
 
 # ---------------------------------------------------------------------------
+# Market Item Converter telemetry.
+#
+# Stored as ``converter.<action>`` under category ``converter``. ``convert`` is
+# sent once per distinct item selection after the result settles (the frontend
+# debounces + dedupes), so it measures "conversions people actually looked at"
+# rather than keystrokes. Items are carried as ``{id, name}`` so the dashboard
+# can label them without loading market data.
+# ---------------------------------------------------------------------------
+
+_CONVERTER_ACTIONS = frozenset({"convert", "quick_pick", "swap", "shared_open"})
+# Mirrors ``PriceBasis`` / ``INSIGHTS_WINDOWS`` keys on the frontend.
+_CONVERTER_BASES = frozenset({"weighted", "median", "mean", "p25", "p75"})
+_CONVERTER_WINDOWS = frozenset({"7", "14", "30", "90", "recording", "all", "smart"})
+_CONVERTER_MAX_LINES = 20
+_CONVERTER_MAX_ITEM_ID = 10**9
+_CONVERTER_MAX_GEARS = 10**12
+_CONVERTER_MAX_PER_WINDOW = 60
+_CONVERTER_WINDOW_SECONDS = 60
+
+
+def _converter_item(raw: object) -> Optional[dict]:
+    if not isinstance(raw, dict):
+        return None
+    item_id = _bounded_int(raw.get("id"), 0, _CONVERTER_MAX_ITEM_ID)
+    name = _validate_label(raw.get("name"))
+    if item_id is None or name is None:
+        return None
+    return {"id": item_id, "name": name}
+
+
+@router.post("/converter-event", status_code=204)
+async def record_converter_event(
+    request: Request,
+    payload: dict,
+    x_api_key: Optional[str] = Header(default=None, alias="X-API-Key"),
+) -> None:
+    """Record one Item Converter interaction into ``usage_events``.
+
+    Body shape::
+
+        {"action": "convert",
+         "have": [{"id": 42, "name": "Resin"}],
+         "want": {"id": 108, "name": "Gold ingot"},
+         "basis": "median", "window": "30", "gears": 120}
+        {"action": "quick_pick", "want": {"id": 108, "name": "Gold ingot"}}
+        {"action": "swap"}
+        {"action": "shared_open", "lines": 2, "has_want": true}
+    """
+    if not isinstance(payload, dict):
+        raise HTTPException(status_code=400, detail="invalid body")
+
+    action = payload.get("action")
+    if not isinstance(action, str) or action not in _CONVERTER_ACTIONS:
+        raise HTTPException(status_code=400, detail="invalid action")
+
+    metadata: dict = {}
+    if action in ("convert", "quick_pick"):
+        want = _converter_item(payload.get("want"))
+        if want is None:
+            raise HTTPException(status_code=400, detail="invalid want")
+        metadata["want_id"] = want["id"]
+        metadata["want_name"] = want["name"]
+
+    if action == "convert":
+        raw_have = payload.get("have")
+        if not isinstance(raw_have, list):
+            raise HTTPException(status_code=400, detail="invalid have")
+        have: list = []
+        seen: set = set()
+        for entry in raw_have[:_CONVERTER_MAX_LINES]:
+            item = _converter_item(entry)
+            if item is None or item["id"] in seen:
+                continue
+            seen.add(item["id"])
+            have.append(item)
+        if not have:
+            raise HTTPException(status_code=400, detail="invalid have")
+        metadata["have"] = have
+        metadata["lines"] = len(have)
+        basis = payload.get("basis")
+        if isinstance(basis, str) and basis in _CONVERTER_BASES:
+            metadata["basis"] = basis
+        window = payload.get("window")
+        if isinstance(window, str) and window in _CONVERTER_WINDOWS:
+            metadata["window"] = window
+        gears = _bounded_int(payload.get("gears"), 0, _CONVERTER_MAX_GEARS)
+        if gears is not None:
+            metadata["gears"] = gears
+    elif action == "shared_open":
+        lines = _bounded_int(payload.get("lines"), 0, _CONVERTER_MAX_LINES)
+        if lines is not None:
+            metadata["lines"] = lines
+        if isinstance(payload.get("has_want"), bool):
+            metadata["has_want"] = payload["has_want"]
+
+    ip_hash = _hash_ip(_get_client_ip(request))
+    check_scoped_rate_limit(
+        ip_hash, "converter-event", _CONVERTER_MAX_PER_WINDOW, _CONVERTER_WINDOW_SECONDS
+    )
+
+    usage_events.record(
+        f"converter.{action}",
+        actor_api_key_id=_optional_actor_id(x_api_key),
+        category="converter",
+        metadata=metadata or None,
+        ip_hash=ip_hash,
+    )
+
+
+# ---------------------------------------------------------------------------
 # Public per-item view counts (powers the Item Search "Most views" sort).
 #
 # Aggregating every ``page.view`` row for the item route is comparatively

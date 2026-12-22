@@ -59,6 +59,7 @@ _CATEGORY_BY_PREFIX = {
     "layer": "map_layer",
     "guide": "guide",
     "grouping": "grouping",
+    "converter": "converter",
 }
 
 

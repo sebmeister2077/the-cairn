@@ -1,4 +1,5 @@
-"""Route-level tests for the ``/usage/guide-event`` and ``/usage/grouping-event`` ingest endpoints."""
+"""Route-level tests for the ``/usage/guide-event``, ``/usage/grouping-event`` and
+``/usage/converter-event`` ingest endpoints."""
 
 import asyncio
 
@@ -85,5 +86,64 @@ def test_grouping_invalid_import_and_unknown_mode_carry_no_extra_metadata(record
 def test_grouping_rejects_unknown_action(recorded):
     with pytest.raises(HTTPException) as exc:
         _grouping({"action": "delete"})
+    assert exc.value.status_code == 400
+    assert recorded == []
+
+
+def _converter(payload, key=None):
+    return asyncio.run(u.record_converter_event(_request(), payload, key))
+
+
+def test_converter_convert_sanitizes_items_and_settings(recorded):
+    _converter(
+        {
+            "action": "convert",
+            "have": [
+                {"id": 42, "name": " Resin "},
+                {"id": 42, "name": "Resin dup"},
+                {"id": "7", "name": "string id"},
+                {"id": 9, "name": ""},
+                {"id": 5, "name": "Flax"},
+            ],
+            "want": {"id": 108, "name": "Gold ingot"},
+            "basis": "p25",
+            "window": "bogus",
+            "gears": 1234,
+        },
+        key="k1",
+    )
+    event_type, kw = recorded[0]
+    assert event_type == "converter.convert"
+    assert kw["category"] == "converter"
+    assert kw["actor_api_key_id"] == "id-k1"
+    assert kw["metadata"] == {
+        "want_id": 108,
+        "want_name": "Gold ingot",
+        "have": [{"id": 42, "name": "Resin"}, {"id": 5, "name": "Flax"}],
+        "lines": 2,
+        "basis": "p25",
+        "gears": 1234,
+    }
+
+
+def test_converter_swap_carries_no_metadata(recorded):
+    _converter({"action": "swap", "want": {"id": 1, "name": "x"}})
+    assert recorded == [("converter.swap", recorded[0][1])]
+    assert recorded[0][1]["metadata"] is None
+
+
+@pytest.mark.parametrize(
+    "payload",
+    [
+        {"action": "export"},
+        {"action": "convert", "want": {"id": 1, "name": "x"}, "have": []},
+        {"action": "convert", "want": {"id": 1, "name": "x"}, "have": [{"id": True, "name": "y"}]},
+        {"action": "convert", "have": [{"id": 1, "name": "y"}]},
+        {"action": "quick_pick", "want": {"id": -1, "name": "x"}},
+    ],
+)
+def test_converter_rejects_invalid_payloads(recorded, payload):
+    with pytest.raises(HTTPException) as exc:
+        _converter(payload)
     assert exc.value.status_code == 400
     assert recorded == []

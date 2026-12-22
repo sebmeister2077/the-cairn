@@ -47,6 +47,7 @@ import {
 } from "@/hooks/useMarketInsights";
 import { useMarketWindow } from "@/hooks/useMarketWindow";
 import { useMarketPriceMode, setMarketPriceMode } from "@/hooks/useMarketPriceMode";
+import { recordConverterEvent } from "@/lib/helpers/feature-analytics";
 import type { ConfidenceTier, InsightsRow, PriceTrend } from "@/models/auction";
 
 // --------------------------------------------------------------------------- //
@@ -474,6 +475,10 @@ function ItemStatsLine({ row, basis }: { row: InsightsRow; basis: PriceBasis }) 
 // Page
 // --------------------------------------------------------------------------- //
 
+/** How long a result must stay unchanged before it counts as a conversion. */
+const CONVERSION_SETTLE_MS = 1500;
+const CONVERSION_EVENTS_PER_VISIT = 30;
+
 export function MarketConverterPage() {
   const { data: listings, isPending, isError } = useAuctionListings();
   const { data: summary } = useAuctionSummary();
@@ -584,6 +589,8 @@ export function MarketConverterPage() {
     if (urlSyncReady) return; // nothing pending, or already hydrated
     if (rowById.size === 0) return; // wait for market data
     const sel = idSelection.current!;
+    let hydratedLines = 0;
+    let hydratedWant = false;
     if (sel.haveIds) {
       const lines = sel.haveIds
         .map(({ id, qty }) => {
@@ -592,11 +599,14 @@ export function MarketConverterPage() {
         })
         .filter((l): l is HaveLine => l != null);
       if (lines.length) setHave(lines);
+      hydratedLines = lines.length;
     }
     if (sel.wantId != null) {
       const row = rowById.get(sel.wantId);
       if (row) setWantName(row.name);
+      hydratedWant = row != null;
     }
+    recordConverterEvent({ action: "shared_open", lines: hydratedLines, has_want: hydratedWant });
     setUrlSyncReady(true);
   }, [rowById, urlSyncReady]);
 
@@ -626,12 +636,43 @@ export function MarketConverterPage() {
     [basket.totalGears, wantRow, basis],
   );
 
+  // Usage telemetry: once a result has been on screen for a moment, record the
+  // conversion. Deduped per item selection (quantity / basis / window tweaks
+  // don't re-send) and capped per visit so stepping through items can't spam.
+  const sentConversions = useRef(new Set<string>());
+  useEffect(() => {
+    if (!range || !wantRow || !urlSyncReady || basket.lines.length === 0) return;
+    const haveIds = basket.lines.map((l) => l.row.itemId);
+    const signature = `${[...new Set(haveIds)].sort((a, b) => a - b).join(",")}>${wantRow.itemId}`;
+    if (sentConversions.current.has(signature)) return;
+    if (sentConversions.current.size >= CONVERSION_EVENTS_PER_VISIT) return;
+    const timer = window.setTimeout(() => {
+      sentConversions.current.add(signature);
+      recordConverterEvent({
+        action: "convert",
+        have: basket.lines.map((l) => ({ id: l.row.itemId, name: l.row.name })),
+        want: { id: wantRow.itemId, name: wantRow.name },
+        basis,
+        window: windowKey,
+        gears: Math.round(basket.totalGears),
+      });
+    }, CONVERSION_SETTLE_MS);
+    return () => window.clearTimeout(timer);
+  }, [range, wantRow, basket, basis, windowKey, urlSyncReady]);
+
   const canSwap = have.length === 1;
   const swap = () => {
     if (!canSwap) return;
     const single = have[0];
     setHave([{ name: wantName, qty: single.qty }]);
     setWantName(single.name);
+    recordConverterEvent({ action: "swap" });
+  };
+
+  const pickPopular = (name: string) => {
+    setWantName(name);
+    const row = rowByName.get(name.toLowerCase());
+    if (row) recordConverterEvent({ action: "quick_pick", want: { id: row.itemId, name: row.name } });
   };
 
   if (isPending) {
@@ -703,7 +744,7 @@ export function MarketConverterPage() {
               key={name}
               size="sm"
               variant={wantName === name ? "default" : "outline"}
-              onClick={() => setWantName(name)}
+              onClick={() => pickPopular(name)}
             >
               {name}
             </Button>

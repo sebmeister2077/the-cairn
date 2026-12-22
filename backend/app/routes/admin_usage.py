@@ -1667,6 +1667,262 @@ async def usage_groupings(
 
 
 # ---------------------------------------------------------------------------
+# /converter — market Item Converter usage.
+#
+# Sourced from ``converter.*`` rows (category ``converter``) recorded by
+# ``usage_ingest.record_converter_event``, plus the existing ``page.view``
+# rows for the converter route so the dashboard can show a view → convert
+# funnel.
+# ---------------------------------------------------------------------------
+
+_CONVERTER_PATH = "/market/converter"
+_CONVERTER_ACTIONS = ("convert", "quick_pick", "swap", "shared_open")
+# ``have`` is written by our own ingest endpoint, but guard the lateral
+# expansion so a malformed row can never fail the whole bundle.
+_CONVERTER_HAVE_SQL = (
+    "jsonb_array_elements(CASE WHEN jsonb_typeof(ue.metadata->'have') = 'array' "
+    "THEN ue.metadata->'have' ELSE '[]'::jsonb END)"
+)
+
+
+@router.get("/converter")
+async def usage_converter(
+    _: str = Depends(require_admin),
+    frm: Optional[str] = Query(None, alias="from"),
+    to: Optional[str] = Query(None),
+    granularity: str = Query("day"),
+    top_limit: int = Query(15, ge=1, le=100),
+    recent_limit: int = Query(50, ge=1, le=200),
+) -> dict:
+    """Funnel, most-converted items/pairs, setting mix, timeline and a recent
+    feed for the market Item Converter page, in one call."""
+    _ensure_db()
+    start, end = _resolve_window(frm, to)
+    gran = _resolve_granularity(granularity)
+    cache_key = ("converter", _iso(start), _iso(end), gran, int(top_limit), int(recent_limit))
+    cached = _cache_get(cache_key)
+    if cached is not None:
+        return cached
+
+    window_params: List[Any] = [start, end]
+    scope_sql = "ue.category = 'converter' AND ue.created_at >= %s AND ue.created_at < %s"
+    convert_sql = f"{scope_sql} AND ue.event_type = 'converter.convert'"
+
+    summary: Dict[str, Dict[str, int]] = {
+        a: {"count": 0, "visitors": 0} for a in _CONVERTER_ACTIONS
+    }
+    page_views = {"count": 0, "visitors": 0}
+    basket_sizes: List[Dict[str, int]] = []
+    bases: List[Dict[str, Any]] = []
+    windows: List[Dict[str, Any]] = []
+    timeline: List[Dict[str, Any]] = []
+    recent: List[Dict[str, Any]] = []
+
+    def _item_rows(rows: List[Dict[str, Any]]) -> List[Dict[str, Any]]:
+        return [
+            {
+                "item_id": int(r["item_id"]),
+                "name": r["name"],
+                "count": int(r["count"]),
+                "visitors": int(r["visitors"] or 0),
+            }
+            for r in rows
+        ]
+
+    with db.get_conn() as conn:
+        with conn.cursor(cursor_factory=psycopg2.extras.RealDictCursor) as cur:
+            cur.execute(
+                f"""SELECT event_type,
+                          COUNT(*)::int AS count,
+                          COUNT(DISTINCT {_VISITOR_SQL})::int AS visitors
+                     FROM usage_events ue
+                    WHERE {scope_sql}
+                 GROUP BY 1""",
+                window_params,
+            )
+            for r in cur.fetchall():
+                action = r["event_type"].split(".", 1)[-1]
+                if action in summary:
+                    summary[action] = {
+                        "count": int(r["count"]),
+                        "visitors": int(r["visitors"] or 0),
+                    }
+
+            cur.execute(
+                f"""SELECT COUNT(*)::int AS count,
+                          COUNT(DISTINCT {_VISITOR_SQL})::int AS visitors
+                     FROM usage_events
+                    WHERE event_type = 'page.view'
+                      AND metadata->>'path' = %s
+                      AND created_at >= %s AND created_at < %s""",
+                [_CONVERTER_PATH, start, end],
+            )
+            r = cur.fetchone()
+            if r:
+                page_views = {"count": int(r["count"] or 0), "visitors": int(r["visitors"] or 0)}
+
+            cur.execute(
+                f"""SELECT LEAST((ue.metadata->>'lines')::int, 5) AS lines,
+                          COUNT(*)::int AS count
+                     FROM usage_events ue
+                    WHERE {convert_sql} AND ue.metadata ? 'lines'
+                 GROUP BY 1
+                 ORDER BY 1""",
+                window_params,
+            )
+            basket_sizes = [
+                {"lines": int(r["lines"]), "count": int(r["count"])} for r in cur.fetchall()
+            ]
+
+            for key, out in (("basis", bases), ("window", windows)):
+                cur.execute(
+                    f"""SELECT ue.metadata->>%s AS value, COUNT(*)::int AS count
+                         FROM usage_events ue
+                        WHERE {convert_sql} AND ue.metadata ? %s
+                     GROUP BY 1
+                     ORDER BY 2 DESC""",
+                    [key, *window_params, key],
+                )
+                out.extend({"value": r["value"], "count": int(r["count"])} for r in cur.fetchall())
+
+            def _top_by_want(event_type: str) -> List[Dict[str, Any]]:
+                cur.execute(
+                    f"""SELECT (ue.metadata->>'want_id')::int AS item_id,
+                              MAX(ue.metadata->>'want_name') AS name,
+                              COUNT(*)::int AS count,
+                              COUNT(DISTINCT {_VISITOR_SQL})::int AS visitors
+                         FROM usage_events ue
+                        WHERE {scope_sql}
+                          AND ue.event_type = %s
+                          AND ue.metadata ? 'want_id'
+                     GROUP BY 1
+                     ORDER BY 3 DESC, 4 DESC
+                        LIMIT %s""",
+                    [*window_params, event_type, int(top_limit)],
+                )
+                return _item_rows(cur.fetchall())
+
+            top_targets = _top_by_want("converter.convert")
+            top_quick_picks = _top_by_want("converter.quick_pick")
+
+            cur.execute(
+                f"""SELECT (h->>'id')::int AS item_id,
+                          MAX(h->>'name') AS name,
+                          COUNT(*)::int AS count,
+                          COUNT(DISTINCT {_VISITOR_SQL})::int AS visitors
+                     FROM usage_events ue
+                     CROSS JOIN LATERAL {_CONVERTER_HAVE_SQL} AS h
+                    WHERE {convert_sql}
+                 GROUP BY 1
+                 ORDER BY 3 DESC, 4 DESC
+                    LIMIT %s""",
+                [*window_params, int(top_limit)],
+            )
+            top_inputs = _item_rows(cur.fetchall())
+
+            cur.execute(
+                f"""SELECT (h->>'id')::int AS from_id,
+                          MAX(h->>'name') AS from_name,
+                          (ue.metadata->>'want_id')::int AS to_id,
+                          MAX(ue.metadata->>'want_name') AS to_name,
+                          COUNT(*)::int AS count,
+                          COUNT(DISTINCT {_VISITOR_SQL})::int AS visitors
+                     FROM usage_events ue
+                     CROSS JOIN LATERAL {_CONVERTER_HAVE_SQL} AS h
+                    WHERE {convert_sql} AND ue.metadata ? 'want_id'
+                 GROUP BY 1, 3
+                 ORDER BY 5 DESC, 6 DESC
+                    LIMIT %s""",
+                [*window_params, int(top_limit)],
+            )
+            top_pairs = [
+                {
+                    "from_id": int(r["from_id"]),
+                    "from_name": r["from_name"],
+                    "to_id": int(r["to_id"]),
+                    "to_name": r["to_name"],
+                    "count": int(r["count"]),
+                    "visitors": int(r["visitors"] or 0),
+                }
+                for r in cur.fetchall()
+            ]
+
+            cur.execute(
+                f"""SELECT date_trunc(%s, ue.created_at) AS bucket,
+                          ue.event_type,
+                          COUNT(*)::int AS count
+                     FROM usage_events ue
+                    WHERE {scope_sql}
+                 GROUP BY 1, 2
+                 UNION ALL
+                   SELECT date_trunc(%s, created_at) AS bucket,
+                          event_type,
+                          COUNT(*)::int AS count
+                     FROM usage_events
+                    WHERE event_type = 'page.view'
+                      AND metadata->>'path' = %s
+                      AND created_at >= %s AND created_at < %s
+                 GROUP BY 1, 2
+                 ORDER BY 1""",
+                [gran, *window_params, gran, _CONVERTER_PATH, start, end],
+            )
+            for r in cur.fetchall():
+                series = "view" if r["event_type"] == "page.view" else r["event_type"].split(".", 1)[-1]
+                timeline.append(
+                    {"bucket": _iso(r["bucket"]), "series": series, "count": int(r["count"])}
+                )
+
+            cur.execute(
+                f"""SELECT ue.created_at AS created_at,
+                          ue.event_type AS event_type,
+                          ue.metadata AS metadata,
+                          u.display_name AS display_name
+                     FROM usage_events ue
+                     LEFT JOIN users u ON u.api_key_id::text = ue.actor_api_key_id
+                    WHERE {scope_sql}
+                 ORDER BY ue.created_at DESC
+                    LIMIT %s""",
+                [*window_params, int(recent_limit)],
+            )
+            for r in cur.fetchall():
+                meta = r["metadata"] if isinstance(r["metadata"], dict) else {}
+                have = meta.get("have")
+                recent.append(
+                    {
+                        "created_at": _iso(r["created_at"]),
+                        "action": r["event_type"].split(".", 1)[-1],
+                        "have": [h.get("name") for h in have if isinstance(h, dict)]
+                        if isinstance(have, list)
+                        else [],
+                        "want": meta.get("want_name"),
+                        "basis": meta.get("basis"),
+                        "window": meta.get("window"),
+                        "gears": meta.get("gears"),
+                        "actor": r["display_name"],
+                    }
+                )
+
+    payload = {
+        "from": _iso(start),
+        "to": _iso(end),
+        "granularity": gran,
+        "page_views": page_views,
+        "summary": summary,
+        "basket_sizes": basket_sizes,
+        "bases": bases,
+        "windows": windows,
+        "top_targets": top_targets,
+        "top_inputs": top_inputs,
+        "top_pairs": top_pairs,
+        "top_quick_picks": top_quick_picks,
+        "timeline": timeline,
+        "recent": recent,
+    }
+    _cache_put(cache_key, payload)
+    return payload
+
+
+# ---------------------------------------------------------------------------
 # /map-layers — TOPS map "Advanced Layers" usage aggregation.
 #
 # Sourced from ``layer.*`` rows (category ``map_layer``) recorded by

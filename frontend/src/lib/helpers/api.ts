@@ -4635,6 +4635,48 @@ export interface UsageWindowParams {
     to?: string;
 }
 
+export type ConverterUsageAction = "convert" | "quick_pick" | "swap" | "shared_open";
+
+export interface UsageConverterItemRow {
+    item_id: number;
+    name: string | null;
+    count: number;
+    visitors: number;
+}
+
+export interface UsageConverter extends UsageWindow {
+    granularity: UsageGranularity;
+    page_views: { count: number; visitors: number };
+    summary: Record<ConverterUsageAction, { count: number; visitors: number }>;
+    /** `lines` is capped at 5 (= "5+"). */
+    basket_sizes: Array<{ lines: number; count: number }>;
+    bases: Array<{ value: string; count: number }>;
+    windows: Array<{ value: string; count: number }>;
+    top_targets: UsageConverterItemRow[];
+    top_inputs: UsageConverterItemRow[];
+    top_pairs: Array<{
+        from_id: number;
+        from_name: string | null;
+        to_id: number;
+        to_name: string | null;
+        count: number;
+        visitors: number;
+    }>;
+    top_quick_picks: UsageConverterItemRow[];
+    /** `view` = page views of /market/converter. */
+    timeline: Array<{ bucket: string; series: ConverterUsageAction | "view"; count: number }>;
+    recent: Array<{
+        created_at: string;
+        action: ConverterUsageAction;
+        have: string[];
+        want: string | null;
+        basis: string | null;
+        window: string | null;
+        gears: number | null;
+        actor: string | null;
+    }>;
+}
+
 export interface UsageGranularityParams extends UsageWindowParams {
     granularity?: UsageGranularity;
 }
@@ -4717,6 +4759,17 @@ export const adminUsage = {
             from: p.from,
             to: p.to,
             granularity: p.granularity,
+            recent_limit: p.recent_limit,
+        }, signal),
+    converter: (
+        p: UsageGranularityParams & { top_limit?: number; recent_limit?: number },
+        signal?: AbortSignal,
+    ) =>
+        _usageGet<UsageConverter>("converter", {
+            from: p.from,
+            to: p.to,
+            granularity: p.granularity,
+            top_limit: p.top_limit,
             recent_limit: p.recent_limit,
         }, signal),
     savedRoutes: (

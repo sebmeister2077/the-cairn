@@ -11,6 +11,7 @@ import type { UsageIdentity } from "@/components/usage/identity";
 import { AccountsSection } from "@/components/usage/sections/UsageAccountsSection";
 import { AdminActivitySection } from "@/components/usage/sections/UsageAdminActivitySection";
 import { ContributionsSection } from "@/components/usage/sections/UsageContributionsSection";
+import { UsageConverterSection } from "@/components/usage/sections/UsageConverterSection";
 import { DownloadsSection } from "@/components/usage/sections/UsageDownloadSection";
 import { EntitiesSection } from "@/components/usage/sections/UsageItemPlayerSection";
 import { IdentitiesSection } from "@/components/usage/sections/UsageIdentitiesSection";
@@ -44,6 +45,7 @@ type SectionKey =
   | "map_layers"
   | "saved_routes"
   | "groupings"
+  | "converter"
   | "admin"
   | "queues"
   | "downloads"
@@ -63,6 +65,7 @@ const SECTIONS: { key: SectionKey; label: string }[] = [
   { key: "map_layers", label: "Map Layers" },
   { key: "saved_routes", label: "Saved Routes" },
   { key: "groupings", label: "Groupings" },
+  { key: "converter", label: "Converter" },
   { key: "admin", label: "Admin Activity" },
   // { key: "queues", label: "Queue Velocity" },
   // { key: "downloads", label: "Downloads" },
@@ -235,6 +238,9 @@ export function AdminUsagePage() {
       )}
       {section === "groupings" && (
         <GroupingsSection from={range.from} to={range.to} granularity={granularity} />
+      )}
+      {section === "converter" && (
+        <UsageConverterSection from={range.from} to={range.to} granularity={granularity} />
       )}
       {section === "admin" && (
         <AdminActivitySection from={range.from} to={range.to} granularity={granularity} />
