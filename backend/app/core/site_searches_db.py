@@ -74,6 +74,7 @@ CONDITION_PARAMS: Dict[str, Dict[str, Any]] = {
     "tlTravel": {"maxMinutes": "num"},
     "spawnDistance": dict(_RANGE),
     "forestation": {**_RANGE, "woods": "list"},
+    "coordinates": {"xMin": "range", "xMax": "range", "zMin": "range", "zMax": "range"},
     "anchors": {
         "mode": {"any", "all"},
         "metric": {"distance", "travel"},

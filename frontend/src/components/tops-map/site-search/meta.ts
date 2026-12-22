@@ -1,5 +1,6 @@
 import {
   CloudRain,
+  Crosshair,
   Droplets,
   Flag,
   Flame,
@@ -40,6 +41,7 @@ export const CONDITION_ICONS: Record<SiteConditionKind, LucideIcon> = {
   spawnDistance: LocateFixed,
   anchors: MapPin,
   forestation: Trees,
+  coordinates: Crosshair,
 };
 
 export function rockLabel(code: string): string {

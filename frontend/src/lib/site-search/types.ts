@@ -25,7 +25,8 @@ export type SiteConditionKind =
     | "tlTravel"
     | "spawnDistance"
     | "anchors"
-    | "forestation";
+    | "forestation"
+    | "coordinates";
 
 interface ConditionBase {
     id: string;
@@ -101,6 +102,14 @@ export type AnchorsCondition = ConditionBase & {
  * pass reuses the cell value.
  */
 export type ForestationCondition = ConditionBase & OpenRange & { kind: "forestation"; woods: string[] };
+/** Spawn-relative X / Z bounds (`null` = open-ended), as shown in-game and on the map. */
+export type CoordinatesCondition = ConditionBase & {
+    kind: "coordinates";
+    xMin: number | null;
+    xMax: number | null;
+    zMin: number | null;
+    zMax: number | null;
+};
 
 export type SiteCondition =
     | ElevationCondition
@@ -120,7 +129,8 @@ export type SiteCondition =
     | TLTravelCondition
     | SpawnDistanceCondition
     | AnchorsCondition
-    | ForestationCondition;
+    | ForestationCondition
+    | CoordinatesCondition;
 
 export interface SiteAnchor {
     id: string;
@@ -411,6 +421,8 @@ export function isConditionActive(c: SiteCondition, anchors: ReadonlyArray<SiteA
             return c.codes.length > 0;
         case "forestation":
             return c.min != null || c.max != null || c.woods.length > 0;
+        case "coordinates":
+            return c.xMin != null || c.xMax != null || c.zMin != null || c.zMax != null;
         case "anchors":
             return anchors.length > 0;
         default:

@@ -353,6 +353,33 @@ export function ConditionCard({ condition, anchorsCount, rockLegend, traderColor
       );
       break;
     }
+    case "coordinates": {
+      const shared = { anyLabel: t("siteSearch.any"), suffix: blocks, bounds: [-1_000_000, 1_000_000] as [number, number] };
+      body = (
+        <div className="space-y-2">
+          <RangeFields
+            {...shared}
+            min={condition.xMin}
+            max={condition.xMax}
+            minLabel={t("siteSearch.fields.xMin")}
+            maxLabel={t("siteSearch.fields.xMax")}
+            onChange={(r) => update({ xMin: r.min, xMax: r.max })}
+          />
+          <RangeFields
+            {...shared}
+            min={condition.zMin}
+            max={condition.zMax}
+            minLabel={t("siteSearch.fields.zMin")}
+            maxLabel={t("siteSearch.fields.zMax")}
+            onChange={(r) => update({ zMin: r.min, zMax: r.max })}
+          />
+          {condition.xMin == null && condition.xMax == null && condition.zMin == null && condition.zMax == null && (
+            <p className="text-[11px] text-amber-700 dark:text-amber-300">{t("siteSearch.fields.noBounds")}</p>
+          )}
+        </div>
+      );
+      break;
+    }
   }
 
   return (

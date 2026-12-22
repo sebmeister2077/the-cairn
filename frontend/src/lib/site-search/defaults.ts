@@ -21,6 +21,7 @@ export const SITE_CONDITION_GROUPS: ReadonlyArray<{ group: string; kinds: SiteCo
     { group: "trade", kinds: ["traders", "traderClaims"] },
     { group: "travel", kinds: ["tlTravel", "spawnDistance", "anchors"] },
     { group: "vegetation", kinds: ["forestation"] },
+    { group: "location", kinds: ["coordinates"] },
 ];
 
 export function defaultCondition(kind: SiteConditionKind): SiteCondition {
@@ -63,6 +64,8 @@ export function defaultCondition(kind: SiteConditionKind): SiteCondition {
             return { ...base, kind, mode: "any", metric: "distance", maxDistance: 2000, maxMinutes: 10 };
         case "forestation":
             return { ...base, kind, min: 20, max: 70, woods: [] };
+        case "coordinates":
+            return { ...base, kind, xMin: null, xMax: null, zMin: null, zMax: null };
     }
 }
 
@@ -150,6 +153,7 @@ const num = (v: unknown, fb: number, lo = -Infinity, hi = Infinity) =>
     typeof v === "number" && Number.isFinite(v) ? Math.min(hi, Math.max(lo, v)) : fb;
 const optNum = (v: unknown, lo = -Infinity, hi = Infinity) =>
     typeof v === "number" && Number.isFinite(v) ? Math.min(hi, Math.max(lo, v)) : null;
+const COORD_KEYS = new Set(["xMin", "xMax", "zMin", "zMax"]);
 
 export function normalizeCondition(raw: unknown): SiteCondition | null {
     if (!raw || typeof raw !== "object") return null;
@@ -167,6 +171,7 @@ export function normalizeCondition(raw: unknown): SiteCondition | null {
         const def = d[key];
         const v = r[key];
         if (key === "min" || key === "max") out[key] = optNum(v);
+        else if (COORD_KEYS.has(key)) out[key] = optNum(v, -1e6, 1e6);
         else if (typeof def === "number") out[key] = num(v, def, 0, 1e7);
         else if (typeof def === "boolean") out[key] = typeof v === "boolean" ? v : def;
         else if (typeof def === "string") out[key] = typeof v === "string" ? v : def;

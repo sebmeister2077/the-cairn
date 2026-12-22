@@ -1931,6 +1931,7 @@ const nl = {
             trade: "Handel",
             travel: "Reizen",
             vegetation: "Vegetatie",
+            location: "Locatie",
         },
         kinds: {
             elevation: "Hoogte",
@@ -1951,6 +1952,7 @@ const nl = {
             spawnDistance: "Afstand tot spawn",
             anchors: "Bij mijn locaties",
             forestation: "Bebossing",
+            coordinates: "Coördinaten (X / Z)",
         },
         hints: {
             elevation: "Oppervlakte-Y van het terrein (zeeniveau is 110).",
@@ -1973,6 +1975,8 @@ const nl = {
             anchors: "Gebruikt de locaties hieronder.",
             forestation:
                 "Gemiddelde voorspelde bebossing van elke cel van 100 blokken, op dezelfde schaal als de laag Bossen. Niet verfijnd onder 100 blokken.",
+            coordinates:
+                "Coördinaten ten opzichte van spawn, zoals in het spel en op de kaart. X loopt naar het oosten, Z naar het zuiden (de verticale as van de kaart). Laat een veld leeg voor geen grens.",
         },
         remove: "Voorwaarde verwijderen",
         toggle: "Voorwaarde inschakelen",
@@ -2012,6 +2016,11 @@ const nl = {
             noAnchors: "Voeg locaties toe bij “Mijn locaties” hieronder.",
             noRocks: "Kies minstens één gesteente.",
             woods: "Dominante houtsoort (niets gekozen = elke)",
+            xMin: "Min X",
+            xMax: "Max X",
+            zMin: "Min Z",
+            zMax: "Max Z",
+            noBounds: "Stel minstens één grens in.",
         },
         levels: {
             low: "Laag",

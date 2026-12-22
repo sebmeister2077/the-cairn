@@ -2705,6 +2705,7 @@ export const en = {
             trade: "Trade",
             travel: "Travel",
             vegetation: "Vegetation",
+            location: "Location",
         },
         kinds: {
             elevation: "Elevation",
@@ -2725,6 +2726,7 @@ export const en = {
             spawnDistance: "Distance from spawn",
             anchors: "Near my locations",
             forestation: "Forestation",
+            coordinates: "Coordinates (X / Z)",
         },
         hints: {
             elevation: "Surface Y of the terrain (sea level is 110).",
@@ -2746,6 +2748,8 @@ export const en = {
             anchors: "Uses the locations listed below.",
             forestation:
                 "Mean predicted forestation of each 100-block cell, on the same scale as the Forests overlay. Not refined below 100 blocks.",
+            coordinates:
+                "Spawn-relative coordinates as shown in-game and on the map. X grows east, Z grows south (the map's vertical axis). Leave a field empty for no limit.",
         },
         remove: "Remove condition",
         toggle: "Enable condition",
@@ -2789,6 +2793,11 @@ export const en = {
             noAnchors: "Add locations in “My locations” below.",
             noRocks: "Pick at least one rock.",
             woods: "Dominant wood (none selected = any)",
+            xMin: "Min X",
+            xMax: "Max X",
+            zMin: "Min Z",
+            zMax: "Max Z",
+            noBounds: "Set at least one bound.",
         },
         levels: {
             low: "Low",

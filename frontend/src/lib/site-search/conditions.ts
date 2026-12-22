@@ -624,6 +624,34 @@ export function createStep(cond: SiteCondition, env: StepEnv): SiteStep {
 
         case "forestation":
             return createForestationStep(cond, env);
+
+        case "coordinates": {
+            const half = GRID_CELL / 2;
+            const lo = GRID_ORIGIN;
+            const hi = GRID_ORIGIN + GRID_N * GRID_CELL;
+            return {
+                cond,
+                tier: 0,
+                refines: true,
+                usesFineElevation: false,
+                datasets: () => [],
+                pointSets: [],
+                prepKey: noPrep,
+                prior: () =>
+                    Math.max(0.001, rangePrior(cond.xMin, cond.xMax, lo, hi) * rangePrior(cond.zMin, cond.zMax, lo, hi)),
+                prepare: async () => { },
+                ready: () => true,
+                coarse: (c) => {
+                    const x = cellCenterX(c);
+                    const z = cellCenterZ(c);
+                    return (
+                        rangeOverlaps(x - half, x + half, cond.xMin, cond.xMax) &&
+                        rangeOverlaps(z - half, z + half, cond.zMin, cond.zMax)
+                    );
+                },
+                fine: (x, z) => inRange(x, cond.xMin, cond.xMax) && inRange(z, cond.zMin, cond.zMax),
+            };
+        }
     }
 }
 

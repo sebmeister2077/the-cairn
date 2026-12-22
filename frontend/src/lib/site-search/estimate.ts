@@ -51,6 +51,7 @@ const DEFAULT_NS_PER_CELL: Record<SiteConditionKind, number> = {
     spawnDistance: 15,
     anchors: 25,
     forestation: 6,
+    coordinates: 4,
 };
 
 const DEFAULT_NS_PER_SUB: Record<SiteConditionKind, number> = {
@@ -72,6 +73,7 @@ const DEFAULT_NS_PER_SUB: Record<SiteConditionKind, number> = {
     spawnDistance: 25,
     anchors: 35,
     forestation: 10,
+    coordinates: 8,
 };
 
 const DEFAULT_PREP_MS: Partial<Record<SiteConditionKind, number>> = {

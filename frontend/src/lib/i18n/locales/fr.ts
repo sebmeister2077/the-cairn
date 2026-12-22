@@ -1816,7 +1816,8 @@ const fr = {
             "neighbours": "Voisins",
             "trade": "Commerce",
             "travel": "Trajet",
-            "vegetation": "Végétation"
+            "vegetation": "Végétation",
+            "location": "Emplacement"
         },
         "kinds": {
             "elevation": "Altitude",
@@ -1836,7 +1837,8 @@ const fr = {
             "tlTravel": "Temps de trajet depuis le spawn",
             "spawnDistance": "Distance au spawn",
             "anchors": "Près de mes lieux",
-            "forestation": "Boisement"
+            "forestation": "Boisement",
+            "coordinates": "Coordonnées (X / Z)"
         },
         "hints": {
             "elevation": "Y de la surface du terrain (le niveau de la mer est 110).",
@@ -1856,7 +1858,8 @@ const fr = {
             "tlTravel": "Marche plus sauts de translocateur, même modèle que le planificateur d'itinéraire.",
             "spawnDistance": "Distance à vol d'oiseau.",
             "anchors": "Utilise les lieux listés ci-dessous.",
-            "forestation": "Boisement moyen prévu de chaque cellule de 100 blocs, sur la même échelle que la couche Forêts. Pas affiné en dessous de 100 blocs."
+            "forestation": "Boisement moyen prévu de chaque cellule de 100 blocs, sur la même échelle que la couche Forêts. Pas affiné en dessous de 100 blocs.",
+            "coordinates": "Coordonnées relatives au spawn, comme en jeu et sur la carte. X augmente vers l'est, Z vers le sud (l'axe vertical de la carte). Laissez un champ vide pour ne pas limiter."
         },
         "remove": "Retirer la condition",
         "toggle": "Activer la condition",
@@ -1895,7 +1898,12 @@ const fr = {
             "anchorsAll": "Près de tous",
             "noAnchors": "Ajoutez des lieux dans « Mes lieux » ci-dessous.",
             "noRocks": "Choisissez au moins une roche.",
-            "woods": "Bois dominant (aucun = n'importe lequel)"
+            "woods": "Bois dominant (aucun = n'importe lequel)",
+            "xMin": "X min",
+            "xMax": "X max",
+            "zMin": "Z min",
+            "zMax": "Z max",
+            "noBounds": "Définissez au moins une limite."
         },
         "levels": {
             "low": "Faible",
