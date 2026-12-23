@@ -59,21 +59,21 @@ type SectionKey =
 const SECTIONS: { key: SectionKey; label: string }[] = [
   { key: "overview", label: "Overview" },
   { key: "identities", label: "Real Users" },
-  { key: "contributions", label: "Contributions" },
+  { key: "api_keys", label: "Accounts" },
+  { key: "actors", label: "Top Actors" },
   { key: "pages", label: "Pages" },
   { key: "entities", label: "Items & Players" },
   { key: "map_layers", label: "Map Layers" },
   { key: "saved_routes", label: "Saved Routes" },
+  { key: "route_planner", label: "Route Planner" },
   { key: "groupings", label: "Groupings" },
   { key: "converter", label: "Converter" },
+  { key: "site_search", label: "Site Search" },
+  // { key: "downloads", label: "Downloads" },
+  { key: "contributions", label: "Contributions" },
+  { key: "moderation", label: "Moderation" },
   { key: "admin", label: "Admin Activity" },
   // { key: "queues", label: "Queue Velocity" },
-  // { key: "downloads", label: "Downloads" },
-  { key: "moderation", label: "Moderation" },
-  { key: "api_keys", label: "Accounts" },
-  { key: "route_planner", label: "Route Planner" },
-  { key: "site_search", label: "Site Search" },
-  { key: "actors", label: "Top Actors" },
   { key: "promo", label: "Promo" },
 ];
 
@@ -190,9 +190,12 @@ export function AdminUsagePage() {
       </Card>
 
       <Tabs value={section} onValueChange={(v) => setSection(v as SectionKey)}>
-        <TabsList className="flex gap-1 h-auto flex-nowrap">
+        <TabsList
+          variant="line"
+          className="h-auto w-full flex-wrap justify-start gap-x-1 gap-y-2 border-b p-0 pb-1.5 group-data-horizontal/tabs:h-auto"
+        >
           {sections.map((s) => (
-            <TabsTrigger key={s.key} value={s.key} className="flex-none">
+            <TabsTrigger key={s.key} value={s.key} className="h-8 flex-none">
               {s.label}
             </TabsTrigger>
           ))}
