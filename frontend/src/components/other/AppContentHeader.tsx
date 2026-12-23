@@ -189,9 +189,9 @@ export function AppContentHeader({
           className="flex min-w-0 flex-col items-start gap-1"
         >
           <Logo className="h-10 w-auto" />
-          <span className="max-w-full truncate text-[10px] uppercase tracking-wide text-muted-foreground">
+          {/* <span className="max-w-full truncate text-[10px] uppercase tracking-wide text-muted-foreground">
             {t("app.header.tagline")}
-          </span>
+          </span> */}
         </a>
         <div className="flex shrink-0 items-center gap-2">
           {isAdmin && (
