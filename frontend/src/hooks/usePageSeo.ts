@@ -15,9 +15,12 @@ export function usePageSeo(seo: PageSeo | null): void {
   const description = seo?.description;
   const noindex = seo?.noindex ?? false;
   const canonicalPath = seo?.canonicalPath;
+  const structuredData = seo?.structuredData;
 
   useEffect(() => {
     if (title === undefined || description === undefined) return;
-    applyHeadTags(getHeadTags({ title, description, noindex, canonicalPath }, path));
-  }, [title, description, noindex, canonicalPath, path]);
+    applyHeadTags(
+      getHeadTags({ title, description, noindex, canonicalPath, structuredData }, path),
+    );
+  }, [title, description, noindex, canonicalPath, structuredData, path]);
 }

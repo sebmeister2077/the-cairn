@@ -4,6 +4,7 @@ import { useParams, Link, useNavigate, useLocation } from "react-router-dom";
 import { ExternalLink, Info, ArrowLeft, ArrowUp, TriangleAlert, ChevronDown } from "lucide-react";
 import { useReportEntityLabel } from "@/hooks/useReportEntityLabel";
 import { usePageSeo } from "@/hooks/usePageSeo";
+import { getMarketItemSeo } from "@/lib/seo/pages";
 import { recordRecentItem } from "@/store/slices/recentItems";
 import {
   ComposedChart,
@@ -858,13 +859,7 @@ export function MarketItemPage() {
   useReportEntityLabel("/market/items/:itemId", itemId ?? null, reportableName);
   usePageSeo(
     reportableName
-      ? {
-          title: `${reportableName} Price – Vintage Story Auction House`,
-          description:
-            itemListings.length > 0
-              ? `Price history, typical price and recent sales of ${reportableName} on the Vintage Story TOPS auction house.`
-              : `${reportableName} in Vintage Story: rarity and trader availability. Not sold on the TOPS auction house yet.`,
-        }
+      ? getMarketItemSeo(reportableName, listingsQ.isLoading ? undefined : itemListings.length > 0)
       : listingsQ.isLoading || catalogQ.isLoading
         ? {
             title: "Item Price – Vintage Story Auction House",

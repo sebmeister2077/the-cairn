@@ -19,13 +19,29 @@ export interface PageSeo {
   noindex?: boolean;
   /** For a route that duplicates another one: the path to use as its canonical URL. */
   canonicalPath?: string;
+  /** schema.org JSON-LD for the page (https://developers.google.com/search/docs/appearance/structured-data). */
+  structuredData?: Record<string, unknown>;
 }
 
-/** Used for the root index.html, which is served for `/` and every route without its own file. */
+/** Used for the root index.html, which is served for every route without its own file. */
 export const DEFAULT_SEO: PageSeo = {
-  title: "Cairn – Vintage Story Interactive Map, Translocator Planner & Waypoint Tools",
+  title: "Cairn – Vintage Story TOPS Map & Auction House History",
   description:
-    "Free community toolkit for Vintage Story: explore the TOPS server map with translocators, traders and landmarks, plan routes, track auction house prices and manage your waypoints.",
+    "Free community toolkit for the Vintage Story TOPS server: interactive map with translocators, traders and a route planner, full auction house price history, and waypoint tools.",
+};
+
+/** The home page. Its WebSite data tells Google the site's name. */
+const HOME_SEO: PageSeo = {
+  ...DEFAULT_SEO,
+  structuredData: {
+    "@context": "https://schema.org",
+    "@type": "WebSite",
+    name: SITE_NAME,
+    alternateName: ["Cairn TOPS Map", "the-cairn.com"],
+    url: `${SITE_URL}/`,
+    description: DEFAULT_SEO.description,
+    inLanguage: ["en", "ru"],
+  },
 };
 
 const CONTRIBUTE_MAP_SEO: PageSeo = {
@@ -36,11 +52,11 @@ const CONTRIBUTE_MAP_SEO: PageSeo = {
 
 /** Static routes, keyed by path. Keep in sync with <Routes> in components/AppContent.tsx. */
 export const PAGE_SEO: Record<string, PageSeo> = {
-  "/general": DEFAULT_SEO,
+  "/general": HOME_SEO,
   "/multiplayer/tops-map": {
-    title: "TOPS Server Map for Vintage Story – Translocators & Traders",
+    title: "TOPS Map for Vintage Story – Translocators, Traders & Routes",
     description:
-      "Interactive TOPS server map for Vintage Story built from player contributions: translocators, traders, landmarks, player claims, oceans, rock strata and climate, plus a route planner.",
+      "Interactive TOPS server map for Vintage Story: find every translocator, trader and landmark, plan the fastest route between them, and see player claims, rock strata and climate.",
   },
   "/multiplayer/contribute-map": CONTRIBUTE_MAP_SEO,
   "/multiplayer/contribute": {
@@ -89,19 +105,19 @@ export const PAGE_SEO: Record<string, PageSeo> = {
       "Remove matching waypoints from a Vintage Story .vcdbs save file by name, icon or colour.",
   },
   "/market": {
-    title: "Vintage Story Auction House Prices & Market Trends",
+    title: "TOPS Auction House History & Prices – Vintage Story",
     description:
-      "Track the TOPS auction house for Vintage Story: market trends, most traded items, price history, inflation and wealth statistics from recorded auctions.",
+      "The history of the Vintage Story TOPS auction house: every recorded sale, price trends, most traded items, inflation and wealth statistics, updated as new auctions come in.",
   },
   "/market/listings": {
-    title: "Auction House Listings – Vintage Story TOPS",
+    title: "TOPS Auction House Listings & Sales History",
     description:
-      "Search and filter recorded Vintage Story TOPS auction house listings by item, category, status, price, seller and buyer.",
+      "Search the full sales history of the Vintage Story TOPS auction house: filter recorded listings by item, category, status, price, seller and buyer.",
   },
   "/market/items": {
-    title: "Vintage Story Item Prices – Auction House Item Search",
+    title: "Vintage Story Item Prices – TOPS Auction House",
     description:
-      "Look up any Vintage Story item traded on the TOPS auction house and see its typical price, sales volume and price history.",
+      "Look up any Vintage Story item traded on the TOPS auction house and see what it sells for: typical price, sales volume and price history over time.",
   },
   "/market/price-index": {
     title: "Auction House Price Index & Inflation – Vintage Story",
@@ -229,10 +245,25 @@ export function formatTitle(title: string): string {
   return title.startsWith(SITE_NAME) ? title : `${title} | ${SITE_NAME}`;
 }
 
+/** SEO for /market/items/:id, shared by MarketItemPage and the build's static item pages. */
+export function getMarketItemSeo(name: string, hasSales?: boolean): PageSeo {
+  const subject = `${name} on the Vintage Story TOPS auction house`;
+  return {
+    title: `${name} Price – Vintage Story TOPS Auction House`,
+    description:
+      hasSales === undefined
+        ? `${subject}: price history, typical price, recent sales, rarity and trader availability.`
+        : hasSales
+          ? `Price history, typical price and recent sales of ${subject}.`
+          : `${name} in Vintage Story: rarity and trader availability. Not sold on the TOPS auction house yet.`,
+  };
+}
+
 export type HeadTag =
   | { tag: "title"; text: string }
   | { tag: "meta"; attr: "name" | "property"; key: string; content: string }
-  | { tag: "link"; rel: string; href: string };
+  | { tag: "link"; rel: string; href: string }
+  | { tag: "jsonld"; json: string };
 
 /**
  * The route-specific <head> tags. `path` is the page's own path, or null for
@@ -253,6 +284,10 @@ export function getHeadTags(seo: PageSeo, path: string | null): HeadTag[] {
     const url = SITE_URL + (seo.canonicalPath ?? path);
     tags.push({ tag: "link", rel: "canonical", href: url });
     tags.push({ tag: "meta", attr: "property", key: "og:url", content: url });
+    if (seo.structuredData) {
+      // Escape "<" so the JSON can't close its <script> element.
+      tags.push({ tag: "jsonld", json: JSON.stringify(seo.structuredData).replace(/</g, "\\u003c") });
+    }
   }
   return tags;
 }

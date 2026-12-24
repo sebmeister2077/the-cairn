@@ -12,6 +12,8 @@ const MANAGED_META: ReadonlyArray<readonly ["name" | "property", string]> = [
   ["property", "og:url"],
 ];
 
+const JSONLD_SELECTOR = 'script[type="application/ld+json"]';
+
 export function applyHeadTags(tags: HeadTag[]): void {
   const applied = new Set<string>();
   for (const tag of tags) {
@@ -26,6 +28,15 @@ export function applyHeadTags(tags: HeadTag[]): void {
         document.head.appendChild(el);
       }
       el.content = tag.content;
+    } else if (tag.tag === "jsonld") {
+      applied.add("jsonld");
+      let el = document.head.querySelector<HTMLScriptElement>(JSONLD_SELECTOR);
+      if (!el) {
+        el = document.createElement("script");
+        el.type = "application/ld+json";
+        document.head.appendChild(el);
+      }
+      el.textContent = tag.json;
     } else {
       applied.add(`link:${tag.rel}`);
       let el = document.head.querySelector<HTMLLinkElement>(`link[rel="${tag.rel}"]`);
@@ -44,5 +55,8 @@ export function applyHeadTags(tags: HeadTag[]): void {
   }
   if (!applied.has("link:canonical")) {
     document.head.querySelector('link[rel="canonical"]')?.remove();
+  }
+  if (!applied.has("jsonld")) {
+    document.head.querySelector(JSONLD_SELECTOR)?.remove();
   }
 }

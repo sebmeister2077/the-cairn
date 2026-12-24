@@ -8,6 +8,7 @@ import {
   PAGE_SEO,
   SITE_URL,
   getHeadTags,
+  getMarketItemSeo,
   type HeadTag,
   type PageSeo,
 } from "../src/lib/seo/pages.ts";
@@ -131,14 +132,6 @@ async function fetchJson<T>(url: string): Promise<T> {
   return (await res.json()) as T;
 }
 
-/** Matches the title MarketItemPage sets once its data loads. */
-function getMarketItemSeo(name: string): PageSeo {
-  return {
-    title: `${name} Price – Vintage Story Auction House`,
-    description: `${name} on the Vintage Story TOPS auction house: price history, typical price, recent sales, rarity and trader availability.`,
-  };
-}
-
 function withRootContent(html: string, content: string): string {
   if (!html.includes(EMPTY_ROOT)) {
     throw new Error(`index.html must contain ${EMPTY_ROOT}`);
@@ -197,6 +190,8 @@ function renderTag(tag: HeadTag): string {
       return `<meta ${tag.attr}="${escapeHtml(tag.key)}" content="${escapeHtml(tag.content)}" />`;
     case "link":
       return `<link rel="${escapeHtml(tag.rel)}" href="${escapeHtml(tag.href)}" />`;
+    case "jsonld":
+      return `<script type="application/ld+json">${tag.json}</script>`;
   }
 }
 
