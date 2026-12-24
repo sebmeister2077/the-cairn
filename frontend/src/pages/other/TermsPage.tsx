@@ -18,14 +18,14 @@ export function TermsPage() {
         <p className="text-xs text-muted-foreground">Last updated: {LAST_UPDATED}</p>
       </CardHeader>
       <CardContent className="space-y-6 text-sm leading-relaxed text-muted-foreground">
-        <section className="rounded border border-amber-300 bg-amber-50 p-3 text-amber-900">
+        {/* <section className="rounded border border-amber-300 bg-amber-50 p-3 text-amber-900">
           <strong>Draft notice.</strong> These terms describe how the operator expects the Service
           to be used. They are not legal advice. Questions:{" "}
           <a href={`mailto:${CONTACT_EMAIL}`} className="underline">
             {CONTACT_EMAIL}
           </a>
           .
-        </section>
+        </section> */}
 
         <section className="space-y-2">
           <h2 className="text-base font-semibold text-foreground">1. Acceptance</h2>
