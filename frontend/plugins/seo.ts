@@ -1,6 +1,7 @@
 import fs from "node:fs";
 import path from "node:path";
-import type { Plugin } from "vite";
+import { pathToFileURL } from "node:url";
+import { build, type Plugin, type ResolvedConfig } from "vite";
 import { BLOG_POSTS } from "../src/pages/blog/post-meta.ts";
 import {
   DEFAULT_SEO,
@@ -13,6 +14,8 @@ import {
 
 const START_MARKER = "<!-- seo:start -->";
 const END_MARKER = "<!-- seo:end -->";
+const EMPTY_ROOT = '<div id="root"></div>';
+const PRERENDER_ENTRY = "src/prerender.tsx";
 
 /**
  * Build-time SEO output, driven by src/lib/seo/pages.ts:
@@ -22,7 +25,11 @@ const END_MARKER = "<!-- seo:end -->";
  *   with its own title, description, canonical and robots tags. The host
  *   serves these files ahead of the SPA rewrite, so crawlers and link
  *   previews that don't run JavaScript still see the right metadata;
- * - sitemap.xml lists every indexable page.
+ * - routes listed in src/prerender.tsx also get their page content rendered
+ *   into #root of that file;
+ * - every auction house item in the published catalog gets a
+ *   `market/items/<id>/index.html` with its own title and canonical URL;
+ * - sitemap.xml lists every indexable static page.
  *
  * It also makes `vite preview` serve `<route>/index.html` for `/route` the
  * way the production host does, so local Lighthouse runs see the same HTML.
@@ -32,28 +39,111 @@ export function seoPlugin(): Plugin[] {
 }
 
 function seoBuildPlugin(): Plugin {
+  let config: ResolvedConfig;
   return {
     name: "cairn-seo",
-    apply: "build",
+    // The nested prerender build loads this config too; skip it there.
+    apply: (userConfig, env) => env.command === "build" && !userConfig.build?.ssr,
     enforce: "post",
+    configResolved(resolved) {
+      config = resolved;
+    },
     transformIndexHtml(html) {
       return withHeadTags(html, getHeadTags(DEFAULT_SEO, null));
     },
-    generateBundle(_options, bundle) {
+    async generateBundle(_options, bundle) {
       const index = bundle["index.html"];
       if (index?.type !== "asset" || typeof index.source !== "string") {
         this.error("index.html is missing from the bundle");
       }
-      for (const [path, seo] of getStaticPages()) {
+      const staticPages = getStaticPages();
+      const renderPage = await buildPrerenderer(config);
+      for (const [path, seo] of staticPages) {
+        let html = withHeadTags(index.source, getHeadTags(seo, path));
+        const content = renderPage(path);
+        if (content !== null) html = withRootContent(html, content);
+        this.emitFile({ type: "asset", fileName: `${path.slice(1)}/index.html`, source: html });
+      }
+
+      const items = await loadItemCatalog(config).catch((error: unknown) => {
+        this.warn(`Skipping market item pages: ${String(error)}`);
+        return null;
+      });
+      for (const [id, item] of Object.entries(items ?? {})) {
+        if (!/^\d+$/.test(id) || !item?.name) continue;
+        const path = `/market/items/${id}`;
         this.emitFile({
           type: "asset",
           fileName: `${path.slice(1)}/index.html`,
-          source: withHeadTags(index.source, getHeadTags(seo, path)),
+          source: withHeadTags(index.source, getHeadTags(getMarketItemSeo(item.name), path)),
         });
       }
+
       this.emitFile({ type: "asset", fileName: "sitemap.xml", source: renderSitemap() });
     },
   };
+}
+
+/** Builds src/prerender.tsx for Node and returns its renderPage(). */
+async function buildPrerenderer(config: ResolvedConfig): Promise<(path: string) => string | null> {
+  const outDir = path.join(config.cacheDir, "prerender");
+  await build({
+    configFile: config.configFile,
+    root: config.root,
+    mode: config.mode,
+    logLevel: "warn",
+    build: {
+      ssr: PRERENDER_ENTRY,
+      outDir,
+      emptyOutDir: true,
+      copyPublicDir: false,
+      minify: false,
+      rolldownOptions: { output: { entryFileNames: "prerender.js" } },
+    },
+  });
+  const url = pathToFileURL(path.join(outDir, "prerender.js"));
+  url.searchParams.set("t", String(Date.now()));
+  const mod = (await import(url.href)) as { renderPage(path: string): string | null };
+  return mod.renderPage;
+}
+
+/**
+ * The auction house item catalog (id -> item) the app reads at runtime: the
+ * published one on R2 when VITE_PUBLIC_BUCKET_ORIGIN is set, else the local
+ * public/auction bundle, if any.
+ */
+async function loadItemCatalog(
+  config: ResolvedConfig,
+): Promise<Record<string, { name?: string }> | null> {
+  const origin = (config.env.VITE_PUBLIC_BUCKET_ORIGIN as string | undefined)?.replace(/\/+$/, "");
+  if (!origin) {
+    const file = path.join(config.publicDir, "auction", "items.json");
+    return fs.existsSync(file) ? JSON.parse(fs.readFileSync(file, "utf8")) : null;
+  }
+  const manifest = await fetchJson<{ version?: string }>(`${origin}/auction/manifest.json`);
+  const version = manifest.version ? `?v=${encodeURIComponent(manifest.version)}` : "";
+  return fetchJson(`${origin}/auction/items.json${version}`);
+}
+
+async function fetchJson<T>(url: string): Promise<T> {
+  const res = await fetch(url, { signal: AbortSignal.timeout(60_000) });
+  if (!res.ok) throw new Error(`${url}: HTTP ${res.status}`);
+  return (await res.json()) as T;
+}
+
+/** Matches the title MarketItemPage sets once its data loads. */
+function getMarketItemSeo(name: string): PageSeo {
+  return {
+    title: `${name} Price – Vintage Story Auction House`,
+    description: `${name} on the Vintage Story TOPS auction house: price history, typical price, recent sales, rarity and trader availability.`,
+  };
+}
+
+function withRootContent(html: string, content: string): string {
+  if (!html.includes(EMPTY_ROOT)) {
+    throw new Error(`index.html must contain ${EMPTY_ROOT}`);
+  }
+  return html.replace(EMPTY_ROOT, () => `<div id="root">${content}</div>`);
 }
 
 function previewRouteFilesPlugin(): Plugin {

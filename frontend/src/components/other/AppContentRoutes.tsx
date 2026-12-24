@@ -114,6 +114,8 @@ export function AppContentRoutes() {
 }
 
 const routesList: RouteItem[] = [
+  // Redirects are mirrored as permanent server redirects in vercel.json so
+  // crawlers don't index the source path as a duplicate of its target.
   {
     /* The vast majority of visitors come for the TOPS map viewer, so
               send them straight there instead of greeting them with the

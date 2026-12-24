@@ -1,4 +1,13 @@
 {
+  "redirects": [
+    { "source": "/", "destination": "/general", "permanent": true },
+    { "source": "/singleplayer", "destination": "/singleplayer/extract", "permanent": true },
+    { "source": "/multiplayer", "destination": "/multiplayer/tops-map", "permanent": true },
+    { "source": "/tools", "destination": "/tools/tunnel-previewer", "permanent": true },
+    { "source": "/market/inflation", "destination": "/market/price-index", "permanent": true },
+    { "source": "/rarity", "destination": "/rarity/rocks", "permanent": true },
+    { "source": "/audit", "destination": "/audit/translocators", "permanent": true }
+  ],
   "rewrites": [
     {
       "source": "/(.*)",

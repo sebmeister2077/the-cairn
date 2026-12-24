@@ -147,7 +147,7 @@ export const PAGE_SEO: Record<string, PageSeo> = {
     description:
       "Every weighted loot pool in Vintage Story (ruins, story structures, abandoned mines, cracked vessels and fishing junk) and how likely each item is to drop.",
   },
-  "/tools": {
+  "/tools/tunnel-previewer": {
     title: "Vintage Story Tunnel & Road Builder",
     description:
       "Plan an efficient tunnel between two points in Vintage Story: pick a tunnel pattern or custom step ratios for a staircase that's easy to dig.",

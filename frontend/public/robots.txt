@@ -3,5 +3,6 @@ Disallow: /manage
 Disallow: /audit
 Disallow: /usage
 Disallow: /download/
+Disallow: /multiplayer/tops-map?
 
 Sitemap: https://the-cairn.com/sitemap.xml
