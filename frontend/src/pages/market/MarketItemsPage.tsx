@@ -526,7 +526,7 @@ export function MarketItemsPage() {
               <TableHead>Category</TableHead>
               <TableHead>Rarity</TableHead>
               <TableHead className="text-right">Fair price</TableHead>
-              <TableHead className="text-right">Weighted price</TableHead>
+              {/* <TableHead className="text-right">Weighted price</TableHead> */}
               <TableHead className="text-right">Units sold</TableHead>
               <TableHead className="text-right">Listings</TableHead>
               <TableHead className="text-right">Gears traded</TableHead>
@@ -564,9 +564,9 @@ export function MarketItemsPage() {
                     <span className="text-muted-foreground">—</span>
                   )}
                 </TableCell>
-                <TableCell className="text-right tabular-nums">
+                {/* <TableCell className="text-right tabular-nums">
                   {it.median != null ? formatGears(it.median) : "—"}
-                </TableCell>
+                </TableCell> */}
                 <TableCell className="text-right tabular-nums">
                   {it.weighted != null ? formatGears(it.weighted) : "—"}
                 </TableCell>
@@ -585,7 +585,9 @@ export function MarketItemsPage() {
             {shown.length === 0 && (
               <TableRow>
                 <TableCell
-                  colSpan={sortByViews ? 9 : 8} className="text-center text-muted-foreground py-8">
+                  colSpan={sortByViews ? 9 : 8}
+                  className="text-center text-muted-foreground py-8"
+                >
                   No items match your search.
                 </TableCell>
               </TableRow>
