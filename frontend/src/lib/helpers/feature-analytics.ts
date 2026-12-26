@@ -72,3 +72,30 @@ export type ConverterEvent =
 export function recordConverterEvent(event: ConverterEvent): void {
     postUsageEvent("/usage/converter-event", event);
 }
+
+export type ItemSearchFilterKind =
+    | "category"
+    | "custom_category"
+    | "rarity"
+    | "sort"
+    | "sort_dir"
+    | "reset";
+
+export type ItemSearchEvent =
+    | { action: "search"; q: string; results: number; filtered: boolean }
+    | { action: "filter"; filter: ItemSearchFilterKind; value?: string }
+    | {
+          action: "result_click";
+          item: ConverterItemRef;
+          position: number;
+          q?: string;
+          sort: string;
+          filtered: boolean;
+      }
+    | { action: "recent_click"; item: ConverterItemRef; position: number }
+    | { action: "recent_clear"; count: number };
+
+/** Market Item Search (/market/items) interaction. */
+export function recordItemSearchEvent(event: ItemSearchEvent): void {
+    postUsageEvent("/usage/item-search-event", event);
+}

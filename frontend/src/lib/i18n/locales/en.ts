@@ -105,7 +105,7 @@ export const en = {
                 rapidsCalculator: "Rapids Calculator",
                 marketOverview: "Overview",
                 marketListings: "Listings",
-                marketItems: "Items",
+                marketItems: "Item Search",
                 marketInflation: "Inflation",
                 marketPriceIndex: "Price Index",
                 marketInsights: "Insights",

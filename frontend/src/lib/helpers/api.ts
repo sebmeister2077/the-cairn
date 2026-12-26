@@ -4681,6 +4681,51 @@ export interface UsageGranularityParams extends UsageWindowParams {
     granularity?: UsageGranularity;
 }
 
+export type ItemSearchUsageAction =
+    | "search"
+    | "filter"
+    | "result_click"
+    | "recent_click"
+    | "recent_clear";
+
+/** How a visitor left the Item Search page towards an item. */
+export type ItemSearchClickSource = "recent" | "search" | "filter" | "browse";
+
+export interface UsageItemSearch extends UsageWindow {
+    granularity: UsageGranularity;
+    page_views: { count: number; visitors: number };
+    summary: Record<ItemSearchUsageAction, { count: number; visitors: number }>;
+    click_sources: Array<{ source: ItemSearchClickSource; count: number; visitors: number }>;
+    top_queries: Array<{
+        q: string;
+        count: number;
+        visitors: number;
+        avg_results: number | null;
+        clicks: number;
+    }>;
+    zero_result_queries: Array<{ q: string; count: number; visitors: number }>;
+    top_result_items: UsageConverterItemRow[];
+    top_recent_items: UsageConverterItemRow[];
+    filters: Array<{ filter: string; value: string | null; count: number; visitors: number }>;
+    /** Result-click positions (1-based, bucketed), split by whether a query was typed. */
+    positions: Array<{ bucket: string; search: number; browse: number }>;
+    /** `view` = page views of /market/items. */
+    timeline: Array<{ bucket: string; series: ItemSearchUsageAction | "view"; count: number }>;
+    recent: Array<{
+        created_at: string;
+        action: ItemSearchUsageAction;
+        q: string | null;
+        results: number | null;
+        item: string | null;
+        item_id: number | null;
+        position: number | null;
+        filter: string | null;
+        value: string | null;
+        count: number | null;
+        actor: string | null;
+    }>;
+}
+
 function _usageQS(params: Record<string, string | number | undefined | null>): string {
     const qs = new URLSearchParams();
     for (const [k, v] of Object.entries(params)) {
@@ -4766,6 +4811,17 @@ export const adminUsage = {
         signal?: AbortSignal,
     ) =>
         _usageGet<UsageConverter>("converter", {
+            from: p.from,
+            to: p.to,
+            granularity: p.granularity,
+            top_limit: p.top_limit,
+            recent_limit: p.recent_limit,
+        }, signal),
+    itemSearch: (
+        p: UsageGranularityParams & { top_limit?: number; recent_limit?: number },
+        signal?: AbortSignal,
+    ) =>
+        _usageGet<UsageItemSearch>("item-search", {
             from: p.from,
             to: p.to,
             granularity: p.granularity,

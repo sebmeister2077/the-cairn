@@ -15,6 +15,7 @@ import { UsageConverterSection } from "@/components/usage/sections/UsageConverte
 import { DownloadsSection } from "@/components/usage/sections/UsageDownloadSection";
 import { EntitiesSection } from "@/components/usage/sections/UsageItemPlayerSection";
 import { IdentitiesSection } from "@/components/usage/sections/UsageIdentitiesSection";
+import { UsageItemSearchSection } from "@/components/usage/sections/UsageItemSearchSection";
 import { UsageMapLayersSection } from "@/components/usage/sections/UsageMapLayersSection";
 import { ModerationSection } from "@/components/usage/sections/UsageModerationSection";
 import { OverviewSection } from "@/components/usage/sections/UsageOverviewSection";
@@ -26,7 +27,7 @@ import { TopActorsSection } from "@/components/usage/sections/UsageTopActorsSect
 import { type UsageGranularity } from "@/lib/helpers/api";
 import { MONTH_MS } from "@/lib/constants/time";
 import { Info } from "lucide-react";
-import { useState } from "react";
+import { useRef, useState } from "react";
 import { useSearchParams } from "react-router-dom";
 import { useReduxState } from "@/store/hooks";
 /**
@@ -46,6 +47,7 @@ type SectionKey =
   | "saved_routes"
   | "groupings"
   | "converter"
+  | "item_search"
   | "admin"
   | "queues"
   | "downloads"
@@ -62,13 +64,14 @@ const SECTIONS: { key: SectionKey; label: string }[] = [
   { key: "api_keys", label: "Accounts" },
   { key: "actors", label: "Top Actors" },
   { key: "pages", label: "Pages" },
-  { key: "entities", label: "Items & Players" },
   { key: "map_layers", label: "Map Layers" },
   { key: "saved_routes", label: "Saved Routes" },
   { key: "route_planner", label: "Route Planner" },
   { key: "groupings", label: "Groupings" },
-  { key: "converter", label: "Converter" },
   { key: "site_search", label: "Site Search" },
+  { key: "item_search", label: "Item Search" },
+  { key: "entities", label: "Items & Players" },
+  { key: "converter", label: "Converter" },
   // { key: "downloads", label: "Downloads" },
   { key: "contributions", label: "Contributions" },
   { key: "moderation", label: "Moderation" },
@@ -76,6 +79,38 @@ const SECTIONS: { key: SectionKey; label: string }[] = [
   // { key: "queues", label: "Queue Velocity" },
   { key: "promo", label: "Promo" },
 ];
+
+type GroupKey = "general" | "webmap" | "market" | "community" | "promo";
+
+/** Umbrella categories shown as the top tab row; each owns a set of sections. */
+const GROUPS: { key: GroupKey; label: string; sections: SectionKey[] }[] = [
+  {
+    key: "general",
+    label: "General",
+    sections: ["overview", "identities", "api_keys", "actors", "pages"],
+  },
+  {
+    key: "webmap",
+    label: "Web Map",
+    sections: ["map_layers", "saved_routes", "route_planner", "groupings", "site_search"],
+  },
+  { key: "market", label: "Market", sections: ["item_search", "entities", "converter"] },
+  {
+    key: "community",
+    label: "Contributions & Admin",
+    sections: ["contributions", "moderation", "admin"],
+  },
+  { key: "promo", label: "Promo", sections: ["promo"] },
+];
+
+const SECTION_LABELS = Object.fromEntries(SECTIONS.map((s) => [s.key, s.label])) as Record<
+  SectionKey,
+  string
+>;
+
+function groupOf(section: SectionKey): GroupKey {
+  return GROUPS.find((g) => g.sections.includes(section))?.key ?? "general";
+}
 
 export type UsageSectionProps = {
   from: string;
@@ -98,7 +133,7 @@ export function AdminUsagePage() {
   const [searchParams, setSearchParams] = useSearchParams();
   // When restricted to promo analytics (e.g. a non-admin ``manage_promos``
   // holder), only the Promo tab is available.
-  const sections = promoOnly ? SECTIONS.filter((s) => s.key === "promo") : SECTIONS;
+  const groups = promoOnly ? GROUPS.filter((g) => g.key === "promo") : GROUPS;
   // The active tab lives in the URL (?tab=…) so a refresh or shared link
   // lands on the same section. Falls back to "overview" for missing/unknown
   // values.
@@ -108,6 +143,8 @@ export function AdminUsagePage() {
     : tabParam && VALID_SECTIONS.has(tabParam)
       ? (tabParam as SectionKey)
       : "overview";
+  // Switching umbrella reopens the sub-tab last viewed in it (this visit).
+  const lastSectionByGroup = useRef<Partial<Record<GroupKey, SectionKey>>>({});
   const setSection = (next: SectionKey) => {
     setSearchParams(
       (prev) => {
@@ -117,6 +154,14 @@ export function AdminUsagePage() {
       },
       { replace: true },
     );
+  };
+  const group = groupOf(section);
+  const activeGroup = groups.find((g) => g.key === group) ?? groups[0];
+  const setGroup = (next: GroupKey) => {
+    const target = groups.find((g) => g.key === next);
+    if (!target || next === group) return;
+    lastSectionByGroup.current[group] = section;
+    setSection(lastSectionByGroup.current[next] ?? target.sections[0]);
   };
   const [range, setRange] = useState<Pick<UsageSectionProps, "from" | "to">>(defaultWindow);
   const [granularity, setGranularity] = useState<UsageGranularity>("day");
@@ -189,18 +234,33 @@ export function AdminUsagePage() {
         </CardContent>
       </Card>
 
-      <Tabs value={section} onValueChange={(v) => setSection(v as SectionKey)}>
-        <TabsList
-          variant="line"
-          className="h-auto w-full flex-wrap justify-start gap-x-1 gap-y-2 border-b p-0 pb-1.5 group-data-horizontal/tabs:h-auto"
-        >
-          {sections.map((s) => (
-            <TabsTrigger key={s.key} value={s.key} className="h-8 flex-none">
-              {s.label}
-            </TabsTrigger>
-          ))}
-        </TabsList>
-      </Tabs>
+      <div className="space-y-3">
+        <Tabs value={activeGroup.key} onValueChange={(v) => setGroup(v as GroupKey)}>
+          <TabsList className="h-auto flex-wrap justify-start gap-1 group-data-horizontal/tabs:h-auto">
+            {groups.map((g) => (
+              <TabsTrigger key={g.key} value={g.key} className="h-8 flex-none px-4">
+                {g.label}
+              </TabsTrigger>
+            ))}
+          </TabsList>
+        </Tabs>
+
+        {activeGroup.sections.length > 1 && (
+          <Tabs value={section} onValueChange={(v) => setSection(v as SectionKey)}>
+            <TabsList
+              variant="line"
+              aria-label={`${activeGroup.label} sections`}
+              className="h-auto w-full flex-wrap justify-start gap-x-1 gap-y-2 border-b p-0 pb-1.5 group-data-horizontal/tabs:h-auto"
+            >
+              {activeGroup.sections.map((key) => (
+                <TabsTrigger key={key} value={key} className="h-8 flex-none">
+                  {SECTION_LABELS[key]}
+                </TabsTrigger>
+              ))}
+            </TabsList>
+          </Tabs>
+        )}
+      </div>
 
       {section === "overview" && (
         <OverviewSection
@@ -244,6 +304,9 @@ export function AdminUsagePage() {
       )}
       {section === "converter" && (
         <UsageConverterSection from={range.from} to={range.to} granularity={granularity} />
+      )}
+      {section === "item_search" && (
+        <UsageItemSearchSection from={range.from} to={range.to} granularity={granularity} />
       )}
       {section === "admin" && (
         <AdminActivitySection from={range.from} to={range.to} granularity={granularity} />

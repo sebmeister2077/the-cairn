@@ -147,3 +147,73 @@ def test_converter_rejects_invalid_payloads(recorded, payload):
         _converter(payload)
     assert exc.value.status_code == 400
     assert recorded == []
+
+
+def _item_search(payload, key=None):
+    return asyncio.run(u.record_item_search_event(_request(), payload, key))
+
+
+def test_item_search_search_normalizes_query(recorded):
+    _item_search({"action": "search", "q": "  Iron\tINGOT \x00", "results": 3, "filtered": False})
+    event_type, kw = recorded[0]
+    assert event_type == "item_search.search"
+    assert kw["category"] == "item_search"
+    assert kw["metadata"] == {"q": "iron ingot", "results": 3, "filtered": False}
+
+
+def test_item_search_result_click_keeps_context_and_drops_bad_fields(recorded):
+    _item_search(
+        {
+            "action": "result_click",
+            "item": {"id": 42, "name": "Iron ingot"},
+            "position": 2,
+            "q": "Iron",
+            "sort": "bogus",
+            "filtered": True,
+        },
+        key="k1",
+    )
+    _item_search(
+        {"action": "recent_click", "item": {"id": 7, "name": "Flax"}, "position": 0, "q": "x"}
+    )
+    assert recorded[0][1]["actor_api_key_id"] == "id-k1"
+    assert recorded[0][1]["metadata"] == {
+        "item_id": 42,
+        "item_name": "Iron ingot",
+        "position": 2,
+        "q": "iron",
+        "filtered": True,
+    }
+    assert recorded[1][0] == "item_search.recent_click"
+    assert recorded[1][1]["metadata"] == {"item_id": 7, "item_name": "Flax"}
+
+
+def test_item_search_filter_allow_lists_sort_values(recorded):
+    _item_search({"action": "filter", "filter": "sort", "value": "views"})
+    _item_search({"action": "filter", "filter": "sort", "value": "price"})
+    _item_search({"action": "filter", "filter": "reset", "value": "anything"})
+    _item_search({"action": "filter", "filter": "rarity", "value": "rare"})
+    assert [kw["metadata"] for _, kw in recorded] == [
+        {"filter": "sort", "value": "views"},
+        {"filter": "sort"},
+        {"filter": "reset"},
+        {"filter": "rarity", "value": "rare"},
+    ]
+
+
+@pytest.mark.parametrize(
+    "payload",
+    [
+        {"action": "browse"},
+        {"action": "search", "q": "   "},
+        {"action": "search"},
+        {"action": "filter", "filter": "colour", "value": "red"},
+        {"action": "result_click", "item": {"id": "1", "name": "x"}},
+        {"action": "recent_click"},
+    ],
+)
+def test_item_search_rejects_invalid_payloads(recorded, payload):
+    with pytest.raises(HTTPException) as exc:
+        _item_search(payload)
+    assert exc.value.status_code == 400
+    assert recorded == []

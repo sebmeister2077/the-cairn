@@ -1923,6 +1923,325 @@ async def usage_converter(
 
 
 # ---------------------------------------------------------------------------
+# /item-search — market Item Search (/market/items) usage.
+#
+# Sourced from ``item_search.*`` rows (category ``item_search``) recorded by
+# ``usage_ingest.record_item_search_event``, plus ``page.view`` rows for the
+# search route. The key question is *how* people leave the page towards an
+# item: a "Recently viewed" chip, a result after typing a query, or a result
+# picked while just browsing the (sorted / filtered) list.
+# ---------------------------------------------------------------------------
+
+_ITEM_SEARCH_PATH = "/market/items"
+_ITEM_SEARCH_ACTIONS = ("search", "filter", "result_click", "recent_click", "recent_clear")
+_ITEM_SEARCH_POSITION_BUCKETS = ("1", "2", "3", "4-5", "6-10", "11-25", "26+")
+
+
+@router.get("/item-search")
+async def usage_item_search(
+    _: str = Depends(require_admin),
+    frm: Optional[str] = Query(None, alias="from"),
+    to: Optional[str] = Query(None),
+    granularity: str = Query("day"),
+    top_limit: int = Query(20, ge=1, le=100),
+    recent_limit: int = Query(50, ge=1, le=200),
+) -> dict:
+    """Funnel, click sources, top / zero-result queries, clicked items, filter
+    mix, click positions, timeline and a recent feed for the Item Search page."""
+    _ensure_db()
+    start, end = _resolve_window(frm, to)
+    gran = _resolve_granularity(granularity)
+    cache_key = ("item_search", _iso(start), _iso(end), gran, int(top_limit), int(recent_limit))
+    cached = _cache_get(cache_key)
+    if cached is not None:
+        return cached
+
+    window_params: List[Any] = [start, end]
+    scope_sql = "ue.category = 'item_search' AND ue.created_at >= %s AND ue.created_at < %s"
+    search_sql = f"{scope_sql} AND ue.event_type = 'item_search.search'"
+    click_sql = f"{scope_sql} AND ue.event_type = 'item_search.result_click'"
+
+    summary: Dict[str, Dict[str, int]] = {
+        a: {"count": 0, "visitors": 0} for a in _ITEM_SEARCH_ACTIONS
+    }
+    page_views = {"count": 0, "visitors": 0}
+    click_sources: List[Dict[str, Any]] = []
+    top_queries: List[Dict[str, Any]] = []
+    zero_result_queries: List[Dict[str, Any]] = []
+    filters: List[Dict[str, Any]] = []
+    positions: Dict[str, Dict[str, int]] = {}
+    timeline: List[Dict[str, Any]] = []
+    recent: List[Dict[str, Any]] = []
+
+    def _item_rows(rows: List[Dict[str, Any]]) -> List[Dict[str, Any]]:
+        return [
+            {
+                "item_id": int(r["item_id"]),
+                "name": r["name"],
+                "count": int(r["count"]),
+                "visitors": int(r["visitors"] or 0),
+            }
+            for r in rows
+        ]
+
+    with db.get_conn() as conn:
+        with conn.cursor(cursor_factory=psycopg2.extras.RealDictCursor) as cur:
+            cur.execute(
+                f"""SELECT event_type,
+                          COUNT(*)::int AS count,
+                          COUNT(DISTINCT {_VISITOR_SQL})::int AS visitors
+                     FROM usage_events ue
+                    WHERE {scope_sql}
+                 GROUP BY 1""",
+                window_params,
+            )
+            for r in cur.fetchall():
+                action = r["event_type"].split(".", 1)[-1]
+                if action in summary:
+                    summary[action] = {
+                        "count": int(r["count"]),
+                        "visitors": int(r["visitors"] or 0),
+                    }
+
+            cur.execute(
+                f"""SELECT COUNT(*)::int AS count,
+                          COUNT(DISTINCT {_VISITOR_SQL})::int AS visitors
+                     FROM usage_events
+                    WHERE event_type = 'page.view'
+                      AND metadata->>'path' = %s
+                      AND created_at >= %s AND created_at < %s""",
+                [_ITEM_SEARCH_PATH, start, end],
+            )
+            r = cur.fetchone()
+            if r:
+                page_views = {"count": int(r["count"] or 0), "visitors": int(r["visitors"] or 0)}
+
+            # recent = chip, search = result opened while a query was typed,
+            # filter = no query but a dropdown filter active, browse = neither.
+            cur.execute(
+                f"""SELECT CASE
+                             WHEN ue.event_type = 'item_search.recent_click' THEN 'recent'
+                             WHEN ue.metadata ? 'q' THEN 'search'
+                             WHEN (ue.metadata->>'filtered')::boolean IS TRUE THEN 'filter'
+                             ELSE 'browse'
+                          END AS source,
+                          COUNT(*)::int AS count,
+                          COUNT(DISTINCT {_VISITOR_SQL})::int AS visitors
+                     FROM usage_events ue
+                    WHERE {scope_sql}
+                      AND ue.event_type IN ('item_search.result_click', 'item_search.recent_click')
+                 GROUP BY 1
+                 ORDER BY 2 DESC""",
+                window_params,
+            )
+            click_sources = [
+                {
+                    "source": r["source"],
+                    "count": int(r["count"]),
+                    "visitors": int(r["visitors"] or 0),
+                }
+                for r in cur.fetchall()
+            ]
+
+            cur.execute(
+                f"""WITH s AS (
+                        SELECT ue.metadata->>'q' AS q,
+                               COUNT(*)::int AS count,
+                               COUNT(DISTINCT {_VISITOR_SQL})::int AS visitors,
+                               ROUND(AVG((ue.metadata->>'results')::int))::int AS avg_results
+                          FROM usage_events ue
+                         WHERE {search_sql} AND ue.metadata ? 'q'
+                      GROUP BY 1
+                    ), c AS (
+                        SELECT ue.metadata->>'q' AS q, COUNT(*)::int AS clicks
+                          FROM usage_events ue
+                         WHERE {click_sql} AND ue.metadata ? 'q'
+                      GROUP BY 1
+                    )
+                    SELECT s.q, s.count, s.visitors, s.avg_results,
+                           COALESCE(c.clicks, 0)::int AS clicks
+                      FROM s LEFT JOIN c ON c.q = s.q
+                  ORDER BY s.count DESC, s.visitors DESC, s.q
+                     LIMIT %s""",
+                [*window_params, *window_params, int(top_limit)],
+            )
+            top_queries = [
+                {
+                    "q": r["q"],
+                    "count": int(r["count"]),
+                    "visitors": int(r["visitors"] or 0),
+                    "avg_results": r["avg_results"],
+                    "clicks": int(r["clicks"]),
+                }
+                for r in cur.fetchall()
+            ]
+
+            cur.execute(
+                f"""SELECT ue.metadata->>'q' AS q,
+                          COUNT(*)::int AS count,
+                          COUNT(DISTINCT {_VISITOR_SQL})::int AS visitors
+                     FROM usage_events ue
+                    WHERE {search_sql}
+                      AND ue.metadata ? 'q'
+                      AND (ue.metadata->>'results')::int = 0
+                 GROUP BY 1
+                 ORDER BY 2 DESC, 3 DESC, 1
+                    LIMIT %s""",
+                [*window_params, int(top_limit)],
+            )
+            zero_result_queries = [
+                {"q": r["q"], "count": int(r["count"]), "visitors": int(r["visitors"] or 0)}
+                for r in cur.fetchall()
+            ]
+
+            def _top_items(event_type: str) -> List[Dict[str, Any]]:
+                cur.execute(
+                    f"""SELECT (ue.metadata->>'item_id')::int AS item_id,
+                              MAX(ue.metadata->>'item_name') AS name,
+                              COUNT(*)::int AS count,
+                              COUNT(DISTINCT {_VISITOR_SQL})::int AS visitors
+                         FROM usage_events ue
+                        WHERE {scope_sql}
+                          AND ue.event_type = %s
+                          AND ue.metadata ? 'item_id'
+                     GROUP BY 1
+                     ORDER BY 3 DESC, 4 DESC
+                        LIMIT %s""",
+                    [*window_params, event_type, int(top_limit)],
+                )
+                return _item_rows(cur.fetchall())
+
+            top_result_items = _top_items("item_search.result_click")
+            top_recent_items = _top_items("item_search.recent_click")
+
+            cur.execute(
+                f"""SELECT ue.metadata->>'filter' AS filter,
+                          ue.metadata->>'value' AS value,
+                          COUNT(*)::int AS count,
+                          COUNT(DISTINCT {_VISITOR_SQL})::int AS visitors
+                     FROM usage_events ue
+                    WHERE {scope_sql}
+                      AND ue.event_type = 'item_search.filter'
+                      AND ue.metadata ? 'filter'
+                 GROUP BY 1, 2
+                 ORDER BY 3 DESC""",
+                window_params,
+            )
+            filters = [
+                {
+                    "filter": r["filter"],
+                    "value": r["value"],
+                    "count": int(r["count"]),
+                    "visitors": int(r["visitors"] or 0),
+                }
+                for r in cur.fetchall()
+            ]
+
+            cur.execute(
+                f"""SELECT CASE
+                             WHEN p = 1 THEN '1'
+                             WHEN p = 2 THEN '2'
+                             WHEN p = 3 THEN '3'
+                             WHEN p <= 5 THEN '4-5'
+                             WHEN p <= 10 THEN '6-10'
+                             WHEN p <= 25 THEN '11-25'
+                             ELSE '26+'
+                          END AS bucket,
+                          COUNT(*) FILTER (WHERE has_q)::int AS search,
+                          COUNT(*) FILTER (WHERE NOT has_q)::int AS browse
+                     FROM (
+                        SELECT (ue.metadata->>'position')::int AS p,
+                               ue.metadata ? 'q' AS has_q
+                          FROM usage_events ue
+                         WHERE {click_sql} AND ue.metadata ? 'position'
+                     ) x
+                 GROUP BY 1""",
+                window_params,
+            )
+            positions = {
+                r["bucket"]: {"search": int(r["search"]), "browse": int(r["browse"])}
+                for r in cur.fetchall()
+            }
+
+            cur.execute(
+                f"""SELECT date_trunc(%s, ue.created_at) AS bucket,
+                          ue.event_type,
+                          COUNT(*)::int AS count
+                     FROM usage_events ue
+                    WHERE {scope_sql}
+                 GROUP BY 1, 2
+                 UNION ALL
+                   SELECT date_trunc(%s, created_at) AS bucket,
+                          event_type,
+                          COUNT(*)::int AS count
+                     FROM usage_events
+                    WHERE event_type = 'page.view'
+                      AND metadata->>'path' = %s
+                      AND created_at >= %s AND created_at < %s
+                 GROUP BY 1, 2
+                 ORDER BY 1""",
+                [gran, *window_params, gran, _ITEM_SEARCH_PATH, start, end],
+            )
+            for r in cur.fetchall():
+                series = "view" if r["event_type"] == "page.view" else r["event_type"].split(".", 1)[-1]
+                timeline.append(
+                    {"bucket": _iso(r["bucket"]), "series": series, "count": int(r["count"])}
+                )
+
+            cur.execute(
+                f"""SELECT ue.created_at AS created_at,
+                          ue.event_type AS event_type,
+                          ue.metadata AS metadata,
+                          u.display_name AS display_name
+                     FROM usage_events ue
+                     LEFT JOIN users u ON u.api_key_id::text = ue.actor_api_key_id
+                    WHERE {scope_sql}
+                 ORDER BY ue.created_at DESC
+                    LIMIT %s""",
+                [*window_params, int(recent_limit)],
+            )
+            for r in cur.fetchall():
+                meta = r["metadata"] if isinstance(r["metadata"], dict) else {}
+                recent.append(
+                    {
+                        "created_at": _iso(r["created_at"]),
+                        "action": r["event_type"].split(".", 1)[-1],
+                        "q": meta.get("q"),
+                        "results": meta.get("results"),
+                        "item": meta.get("item_name"),
+                        "item_id": meta.get("item_id"),
+                        "position": meta.get("position"),
+                        "filter": meta.get("filter"),
+                        "value": meta.get("value"),
+                        "count": meta.get("count"),
+                        "actor": r["display_name"],
+                    }
+                )
+
+    payload = {
+        "from": _iso(start),
+        "to": _iso(end),
+        "granularity": gran,
+        "page_views": page_views,
+        "summary": summary,
+        "click_sources": click_sources,
+        "top_queries": top_queries,
+        "zero_result_queries": zero_result_queries,
+        "top_result_items": top_result_items,
+        "top_recent_items": top_recent_items,
+        "filters": filters,
+        "positions": [
+            {"bucket": b, **positions.get(b, {"search": 0, "browse": 0})}
+            for b in _ITEM_SEARCH_POSITION_BUCKETS
+        ],
+        "timeline": timeline,
+        "recent": recent,
+    }
+    _cache_put(cache_key, payload)
+    return payload
+
+
+# ---------------------------------------------------------------------------
 # /map-layers — TOPS map "Advanced Layers" usage aggregation.
 #
 # Sourced from ``layer.*`` rows (category ``map_layer``) recorded by

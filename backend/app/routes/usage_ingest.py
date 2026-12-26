@@ -808,6 +808,136 @@ async def record_converter_event(
 
 
 # ---------------------------------------------------------------------------
+# Market Item Search (/market/items) telemetry.
+#
+# Stored as ``item_search.<action>`` under category ``item_search``. Answers
+# "what do people do on the item search page": ``search`` is sent once per
+# settled query (the frontend debounces + dedupes per visit) with its result
+# count, ``filter`` when a dropdown / sort / reset changes, ``result_click``
+# when a result row is opened (with the active query, so click-through per
+# query can be computed), and ``recent_click`` / ``recent_clear`` for the
+# "Recently viewed" chips.
+# ---------------------------------------------------------------------------
+
+_ITEM_SEARCH_ACTIONS = frozenset(
+    {"search", "filter", "result_click", "recent_click", "recent_clear"}
+)
+_ITEM_SEARCH_FILTERS = frozenset(
+    {"category", "custom_category", "rarity", "sort", "sort_dir", "reset"}
+)
+# Mirrors ``ItemSort`` on the frontend.
+_ITEM_SEARCH_SORTS = frozenset({"gears", "sold", "listings", "views", "name", "rarity"})
+_ITEM_SEARCH_SORT_DIRS = frozenset({"asc", "desc"})
+_ITEM_SEARCH_MAX_QUERY_LEN = 64
+_ITEM_SEARCH_MAX_RESULTS = 100_000
+_ITEM_SEARCH_MAX_POSITION = 1_000
+_ITEM_SEARCH_MAX_RECENT = 100
+_ITEM_SEARCH_MAX_PER_WINDOW = 60
+_ITEM_SEARCH_WINDOW_SECONDS = 60
+
+
+def _item_search_query(raw: object) -> Optional[str]:
+    """Normalize a search box value: printable, whitespace-collapsed, lower-case."""
+    if not isinstance(raw, str):
+        return None
+    label = _validate_label(" ".join(raw.split()))
+    if label is None:
+        return None
+    q = " ".join(label.split()).lower()[:_ITEM_SEARCH_MAX_QUERY_LEN].strip()
+    return q or None
+
+
+@router.post("/item-search-event", status_code=204)
+async def record_item_search_event(
+    request: Request,
+    payload: dict,
+    x_api_key: Optional[str] = Header(default=None, alias="X-API-Key"),
+) -> None:
+    """Record one Item Search page interaction into ``usage_events``.
+
+    Body shape::
+
+        {"action": "search", "q": "iron", "results": 12, "filtered": false}
+        {"action": "filter", "filter": "rarity", "value": "rare"}
+        {"action": "filter", "filter": "reset"}
+        {"action": "result_click", "item": {"id": 42, "name": "Iron ingot"},
+         "position": 1, "q": "iron", "sort": "gears", "filtered": false}
+        {"action": "recent_click", "item": {"id": 42, "name": "Iron ingot"}, "position": 2}
+        {"action": "recent_clear", "count": 6}
+    """
+    if not isinstance(payload, dict):
+        raise HTTPException(status_code=400, detail="invalid body")
+
+    action = payload.get("action")
+    if not isinstance(action, str) or action not in _ITEM_SEARCH_ACTIONS:
+        raise HTTPException(status_code=400, detail="invalid action")
+
+    metadata: dict = {}
+    if action == "search":
+        q = _item_search_query(payload.get("q"))
+        if q is None:
+            raise HTTPException(status_code=400, detail="invalid q")
+        metadata["q"] = q
+        results = _bounded_int(payload.get("results"), 0, _ITEM_SEARCH_MAX_RESULTS)
+        if results is not None:
+            metadata["results"] = results
+        if isinstance(payload.get("filtered"), bool):
+            metadata["filtered"] = payload["filtered"]
+    elif action == "filter":
+        kind = payload.get("filter")
+        if not isinstance(kind, str) or kind not in _ITEM_SEARCH_FILTERS:
+            raise HTTPException(status_code=400, detail="invalid filter")
+        metadata["filter"] = kind
+        if kind == "sort":
+            value = payload.get("value")
+            value = value if isinstance(value, str) and value in _ITEM_SEARCH_SORTS else None
+        elif kind == "sort_dir":
+            value = payload.get("value")
+            value = value if isinstance(value, str) and value in _ITEM_SEARCH_SORT_DIRS else None
+        elif kind == "reset":
+            value = None
+        else:
+            value = _validate_label(payload.get("value"))
+        if value is not None:
+            metadata["value"] = value
+    elif action in ("result_click", "recent_click"):
+        item = _converter_item(payload.get("item"))
+        if item is None:
+            raise HTTPException(status_code=400, detail="invalid item")
+        metadata["item_id"] = item["id"]
+        metadata["item_name"] = item["name"]
+        position = _bounded_int(payload.get("position"), 1, _ITEM_SEARCH_MAX_POSITION)
+        if position is not None:
+            metadata["position"] = position
+        if action == "result_click":
+            q = _item_search_query(payload.get("q"))
+            if q is not None:
+                metadata["q"] = q
+            sort = payload.get("sort")
+            if isinstance(sort, str) and sort in _ITEM_SEARCH_SORTS:
+                metadata["sort"] = sort
+            if isinstance(payload.get("filtered"), bool):
+                metadata["filtered"] = payload["filtered"]
+    else:  # recent_clear
+        count = _bounded_int(payload.get("count"), 0, _ITEM_SEARCH_MAX_RECENT)
+        if count is not None:
+            metadata["count"] = count
+
+    ip_hash = _hash_ip(_get_client_ip(request))
+    check_scoped_rate_limit(
+        ip_hash, "item-search-event", _ITEM_SEARCH_MAX_PER_WINDOW, _ITEM_SEARCH_WINDOW_SECONDS
+    )
+
+    usage_events.record(
+        f"item_search.{action}",
+        actor_api_key_id=_optional_actor_id(x_api_key),
+        category="item_search",
+        metadata=metadata or None,
+        ip_hash=ip_hash,
+    )
+
+
+# ---------------------------------------------------------------------------
 # Public per-item view counts (powers the Item Search "Most views" sort).
 #
 # Aggregating every ``page.view`` row for the item route is comparatively

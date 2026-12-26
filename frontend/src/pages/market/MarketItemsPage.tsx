@@ -3,7 +3,7 @@
 // precomputed `summary.json` (`itemStats`) where available — so every item is
 // listed, even ones with no (non-spam) sales yet. Each row links to the item page.
 
-import { useId, useMemo } from "react";
+import { useId, useMemo, useRef, useEffect } from "react";
 import { Link } from "react-router-dom";
 import { Search } from "lucide-react";
 import {
@@ -48,9 +48,24 @@ import { customCategoryFor, customCategoriesFrom } from "@/lib/market/item-categ
 import { useAppSelector, useAppDispatch } from "@/store/hooks";
 import { clearRecentItems } from "@/store/slices/recentItems";
 import { MaintenanceChip } from "@/components/other/MaintenanceChip";
+import { recordItemSearchEvent, type ItemSearchFilterKind } from "@/lib/helpers/feature-analytics";
 
 // Cap the rendered rows so a broad search doesn't paint thousands of rows.
 const MAX_ROWS = 250;
+
+// Usage telemetry: a query counts as a "search" once it has been left alone for
+// this long (so keystrokes aren't recorded), deduped and capped per visit.
+const SEARCH_SETTLE_MS = 1200;
+const SEARCH_MIN_LEN = 2;
+const SEARCH_EVENTS_PER_VISIT = 30;
+
+function normalizeQuery(q: string): string {
+  return q.trim().replace(/\s+/g, " ").toLowerCase();
+}
+
+function filterValue(v: string): string {
+  return v === ALL_CATEGORIES || v === ALL_RARITIES ? "all" : v;
+}
 
 type SortKey = ItemSort;
 
@@ -203,6 +218,55 @@ export function MarketItemsPage() {
     return sortRows(filtered, sort, sortDir, views);
   }, [rows, q, category, customCategory, rarity, sort, sortDir, views]);
 
+  const filtersActive =
+    category !== ALL_CATEGORIES || customCategory !== ALL_CATEGORIES || rarity !== ALL_RARITIES;
+
+  // Only queries typed during this visit count — a query restored from the
+  // persisted search state isn't a new search.
+  const typedThisVisit = useRef(false);
+  const sentSearches = useRef(new Set<string>());
+  // Sends the not-yet-settled search immediately (a result click navigates
+  // away before the settle timer would fire).
+  const flushPendingSearch = useRef<(() => void) | null>(null);
+  const resultCount = results.length;
+  useEffect(() => {
+    flushPendingSearch.current = null;
+    if (!typedThisVisit.current || catalogQ.isPending) return;
+    const norm = normalizeQuery(q);
+    if (norm.length < SEARCH_MIN_LEN || sentSearches.current.has(norm)) return;
+    if (sentSearches.current.size >= SEARCH_EVENTS_PER_VISIT) return;
+    const send = () => {
+      flushPendingSearch.current = null;
+      if (sentSearches.current.has(norm)) return;
+      sentSearches.current.add(norm);
+      recordItemSearchEvent({
+        action: "search",
+        q: norm,
+        results: resultCount,
+        filtered: filtersActive,
+      });
+    };
+    flushPendingSearch.current = send;
+    const timer = window.setTimeout(send, SEARCH_SETTLE_MS);
+    return () => window.clearTimeout(timer);
+  }, [q, resultCount, filtersActive, catalogQ.isPending]);
+
+  const trackFilter = (filter: ItemSearchFilterKind, value?: string) =>
+    recordItemSearchEvent({ action: "filter", filter, value });
+
+  const trackResultClick = (row: SearchRow, index: number) => {
+    flushPendingSearch.current?.();
+    const norm = normalizeQuery(q);
+    recordItemSearchEvent({
+      action: "result_click",
+      item: { id: row.itemId, name: row.name },
+      position: index + 1,
+      q: norm || undefined,
+      sort,
+      filtered: filtersActive,
+    });
+  };
+
   const isPending = catalogQ.isPending || summaryQ.isPending;
   const isError = catalogQ.isError || summaryQ.isError;
 
@@ -240,18 +304,28 @@ export function MarketItemsPage() {
               variant="ghost"
               size="sm"
               className="h-6 px-2 text-xs text-muted-foreground"
-              onClick={() => dispatch(clearRecentItems())}
+              onClick={() => {
+                recordItemSearchEvent({ action: "recent_clear", count: recentItems.length });
+                dispatch(clearRecentItems());
+              }}
             >
               Clear
             </Button>
           </div>
           <div className="flex flex-wrap gap-2">
-            {recentItems.map((it) => {
+            {recentItems.map((it, index) => {
               const row = rowsById.get(it.itemId);
               return (
                 <Link
                   key={it.itemId}
                   to={`/market/items/${it.itemId}`}
+                  onClick={() =>
+                    recordItemSearchEvent({
+                      action: "recent_click",
+                      item: { id: it.itemId, name: row?.name ?? it.name },
+                      position: index + 1,
+                    })
+                  }
                   className="inline-flex items-center gap-1.5 rounded-full border bg-muted/30 py-1 pl-1 pr-3 text-sm hover:bg-muted"
                 >
                   <ItemThumb
@@ -279,7 +353,10 @@ export function MarketItemsPage() {
               placeholder="Item name…"
               className="h-9 w-64 pl-8"
               autoFocus
-              onChange={(e) => patchItemSearch({ q: e.target.value })}
+              onChange={(e) => {
+                typedThisVisit.current = true;
+                patchItemSearch({ q: e.target.value });
+              }}
             />
           </div>
         </div>
@@ -290,7 +367,11 @@ export function MarketItemsPage() {
           </Label>
           <Select
             value={customCategory}
-            onValueChange={(v) => patchItemSearch({ customCategory: v ?? ALL_CATEGORIES })}
+            onValueChange={(v) => {
+              const next = v ?? ALL_CATEGORIES;
+              patchItemSearch({ customCategory: next });
+              trackFilter("custom_category", filterValue(next));
+            }}
           >
             <SelectTrigger id={`${fieldId}-category`} className="grow w-48">
               <SelectValue>
@@ -314,7 +395,11 @@ export function MarketItemsPage() {
           </Label>
           <Select
             value={category}
-            onValueChange={(v) => patchItemSearch({ category: v ?? ALL_CATEGORIES })}
+            onValueChange={(v) => {
+              const next = v ?? ALL_CATEGORIES;
+              patchItemSearch({ category: next });
+              trackFilter("category", filterValue(next));
+            }}
           >
             <SelectTrigger id={`${fieldId}-game-category`} className="grow w-44">
               <SelectValue>
@@ -338,7 +423,11 @@ export function MarketItemsPage() {
           </Label>
           <Select
             value={rarity}
-            onValueChange={(v) => patchItemSearch({ rarity: v ?? ALL_RARITIES })}
+            onValueChange={(v) => {
+              const next = v ?? ALL_RARITIES;
+              patchItemSearch({ rarity: next });
+              trackFilter("rarity", filterValue(next));
+            }}
           >
             <SelectTrigger id={`${fieldId}-rarity`} className="grow w-40">
               <SelectValue>
@@ -367,7 +456,11 @@ export function MarketItemsPage() {
           <div className="flex items-center gap-1 grow">
             <Select
               value={sort}
-              onValueChange={(v) => patchItemSearch({ sort: (v as SortKey) ?? "gears" })}
+              onValueChange={(v) => {
+                const next = (v as SortKey) ?? "gears";
+                patchItemSearch({ sort: next });
+                trackFilter("sort", next);
+              }}
             >
               <SelectTrigger id={`${fieldId}-sort`} className="grow w-40">
                 <SelectValue>
@@ -386,7 +479,11 @@ export function MarketItemsPage() {
               variant="outline"
               size="sm"
               className="h-9"
-              onClick={() => patchItemSearch({ sortDir: sortDir === "asc" ? "desc" : "asc" })}
+              onClick={() => {
+                const next = sortDir === "asc" ? "desc" : "asc";
+                patchItemSearch({ sortDir: next });
+                trackFilter("sort_dir", next);
+              }}
               title="Toggle sort direction"
               aria-label="Toggle sort direction"
             >
@@ -401,7 +498,10 @@ export function MarketItemsPage() {
             size="sm"
             className="h-9"
             disabled={isDefaultItemSearch(search)}
-            onClick={resetItemSearch}
+            onClick={() => {
+              resetItemSearch();
+              trackFilter("reset");
+            }}
           >
             Reset
           </Button>
@@ -434,12 +534,16 @@ export function MarketItemsPage() {
             </TableRow>
           </TableHeader>
           <TableBody>
-            {shown.map((it) => (
+            {shown.map((it, index) => (
               <TableRow key={it.itemId}>
                 <TableCell className="font-medium">
                   <div className="flex items-center gap-2">
                     <ItemThumb url={images.url(it.iconCode ?? it.code, it.classType)} />
-                    <Link to={`/market/items/${it.itemId}`} className="hover:underline">
+                    <Link
+                      to={`/market/items/${it.itemId}`}
+                      className="hover:underline"
+                      onClick={() => trackResultClick(it, index)}
+                    >
                       {it.name}
                     </Link>
                   </div>

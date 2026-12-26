@@ -60,6 +60,7 @@ _CATEGORY_BY_PREFIX = {
     "guide": "guide",
     "grouping": "grouping",
     "converter": "converter",
+    "item_search": "item_search",
 }
 
 
