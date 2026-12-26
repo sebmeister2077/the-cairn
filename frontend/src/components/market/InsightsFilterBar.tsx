@@ -18,6 +18,7 @@ import {
   type InsightsFilters,
 } from "@/store/slices/insightsFilters";
 import { ExternalTradeToggle } from "../../components/market/ExternalTradeToggle";
+import { recordMarketControl, recordMarketControlSettled } from "@/lib/helpers/feature-analytics";
 
 interface Option {
   value: string;
@@ -142,6 +143,11 @@ export function InsightsFilterBar({
   const dispatch = useAppDispatch();
   const f = useAppSelector((s) => s.insightsFilters);
   const favoritesCount = useAppSelector((s) => s.marketFavorites.ids.length);
+  const track = (control: string, value?: string) => recordMarketControl("insights", control, value);
+  const trackMulti = (control: string, v: string[]) =>
+    track(control, v.length ? [...v].sort().join(", ") : "any");
+  const trackRange = (control: string, min: string, max: string) =>
+    recordMarketControlSettled("insights", control, `${min.trim() || "…"} – ${max.trim() || "…"}`);
   const categoryOptions: Option[] = categories.map((c) => ({ value: c, label: c }));
   const customCategoryOptions: Option[] = customCategories.map((c) => ({ value: c, label: c }));
 
@@ -153,7 +159,11 @@ export function InsightsFilterBar({
           value={f.q}
           placeholder="Item name…"
           className="h-9 w-48"
-          onChange={(e) => dispatch(patchInsightsFilters({ q: e.target.value }))}
+          onChange={(e) => {
+            if (e.target.value.trim().length >= 2)
+              recordMarketControlSettled("insights", "filter.q", e.target.value);
+            dispatch(patchInsightsFilters({ q: e.target.value }));
+          }}
         />
       </div>
 
@@ -163,7 +173,10 @@ export function InsightsFilterBar({
         selected={f.customCategory}
         allLabel="All categories"
         width="w-44"
-        onChange={(v) => dispatch(patchInsightsFilters({ customCategory: v }))}
+        onChange={(v) => {
+          trackMulti("filter.custom_category", v);
+          dispatch(patchInsightsFilters({ customCategory: v }));
+        }}
       />
       <MultiSelect
         label="In-Game Category"
@@ -171,52 +184,65 @@ export function InsightsFilterBar({
         selected={f.category}
         allLabel="All categories"
         width="w-44"
-        onChange={(v) => dispatch(patchInsightsFilters({ category: v }))}
+        onChange={(v) => {
+          trackMulti("filter.category", v);
+          dispatch(patchInsightsFilters({ category: v }));
+        }}
       />
       <MultiSelect
         label="Demand"
         options={DEMAND_OPTIONS}
         selected={f.demand}
-        onChange={(v) => dispatch(patchInsightsFilters({ demand: v as InsightsFilters["demand"] }))}
+        onChange={(v) => {
+          trackMulti("filter.demand", v);
+          dispatch(patchInsightsFilters({ demand: v as InsightsFilters["demand"] }));
+        }}
       />
       <MultiSelect
         label="Volatility"
         options={VOLATILITY_OPTIONS}
         selected={f.volatility}
-        onChange={(v) =>
-          dispatch(patchInsightsFilters({ volatility: v as InsightsFilters["volatility"] }))
-        }
+        onChange={(v) => {
+          trackMulti("filter.volatility", v);
+          dispatch(patchInsightsFilters({ volatility: v as InsightsFilters["volatility"] }));
+        }}
       />
       <MultiSelect
         label="Liquidity"
         options={LIQUIDITY_OPTIONS}
         selected={f.liquidity}
-        onChange={(v) =>
-          dispatch(patchInsightsFilters({ liquidity: v as InsightsFilters["liquidity"] }))
-        }
+        onChange={(v) => {
+          trackMulti("filter.liquidity", v);
+          dispatch(patchInsightsFilters({ liquidity: v as InsightsFilters["liquidity"] }));
+        }}
       />
       <MultiSelect
         label="Confidence"
         options={CONFIDENCE_OPTIONS}
         selected={f.confidence}
-        onChange={(v) =>
-          dispatch(patchInsightsFilters({ confidence: v as InsightsFilters["confidence"] }))
-        }
+        onChange={(v) => {
+          trackMulti("filter.confidence", v);
+          dispatch(patchInsightsFilters({ confidence: v as InsightsFilters["confidence"] }));
+        }}
       />
       <MultiSelect
         label="Sellers"
         options={CONCENTRATION_OPTIONS}
         selected={f.concentration}
-        onChange={(v) =>
-          dispatch(patchInsightsFilters({ concentration: v as InsightsFilters["concentration"] }))
-        }
+        onChange={(v) => {
+          trackMulti("filter.concentration", v);
+          dispatch(patchInsightsFilters({ concentration: v as InsightsFilters["concentration"] }));
+        }}
       />
       <MultiSelect
         label="Trend"
         options={TREND_OPTIONS}
         selected={f.trend}
         width="w-28"
-        onChange={(v) => dispatch(patchInsightsFilters({ trend: v as InsightsFilters["trend"] }))}
+        onChange={(v) => {
+          trackMulti("filter.trend", v);
+          dispatch(patchInsightsFilters({ trend: v as InsightsFilters["trend"] }));
+        }}
       />
 
       <div className="flex flex-col gap-1">
@@ -227,7 +253,10 @@ export function InsightsFilterBar({
             inputMode="numeric"
             placeholder="min"
             className="h-9 w-20"
-            onChange={(e) => dispatch(patchInsightsFilters({ priceMin: e.target.value }))}
+            onChange={(e) => {
+              trackRange("filter.price", e.target.value, f.priceMax);
+              dispatch(patchInsightsFilters({ priceMin: e.target.value }));
+            }}
           />
           <span className="text-muted-foreground">–</span>
           <Input
@@ -235,7 +264,10 @@ export function InsightsFilterBar({
             inputMode="numeric"
             placeholder="max"
             className="h-9 w-20"
-            onChange={(e) => dispatch(patchInsightsFilters({ priceMax: e.target.value }))}
+            onChange={(e) => {
+              trackRange("filter.price", f.priceMin, e.target.value);
+              dispatch(patchInsightsFilters({ priceMax: e.target.value }));
+            }}
           />
         </div>
       </div>
@@ -248,7 +280,10 @@ export function InsightsFilterBar({
             inputMode="numeric"
             placeholder="min"
             className="h-9 w-20"
-            onChange={(e) => dispatch(patchInsightsFilters({ volumeMin: e.target.value }))}
+            onChange={(e) => {
+              trackRange("filter.volume", e.target.value, f.volumeMax);
+              dispatch(patchInsightsFilters({ volumeMin: e.target.value }));
+            }}
           />
           <span className="text-muted-foreground">–</span>
           <Input
@@ -256,7 +291,10 @@ export function InsightsFilterBar({
             inputMode="numeric"
             placeholder="max"
             className="h-9 w-20"
-            onChange={(e) => dispatch(patchInsightsFilters({ volumeMax: e.target.value }))}
+            onChange={(e) => {
+              trackRange("filter.volume", f.volumeMin, e.target.value);
+              dispatch(patchInsightsFilters({ volumeMax: e.target.value }));
+            }}
           />
         </div>
       </div>
@@ -269,7 +307,10 @@ export function InsightsFilterBar({
             inputMode="numeric"
             placeholder="min"
             className="h-9 w-20"
-            onChange={(e) => dispatch(patchInsightsFilters({ sellThroughMin: e.target.value }))}
+            onChange={(e) => {
+              trackRange("filter.sell_through", e.target.value, f.sellThroughMax);
+              dispatch(patchInsightsFilters({ sellThroughMin: e.target.value }));
+            }}
           />
           <span className="text-muted-foreground">–</span>
           <Input
@@ -277,7 +318,10 @@ export function InsightsFilterBar({
             inputMode="numeric"
             placeholder="max"
             className="h-9 w-20"
-            onChange={(e) => dispatch(patchInsightsFilters({ sellThroughMax: e.target.value }))}
+            onChange={(e) => {
+              trackRange("filter.sell_through", f.sellThroughMin, e.target.value);
+              dispatch(patchInsightsFilters({ sellThroughMax: e.target.value }));
+            }}
           />
         </div>
       </div>
@@ -286,7 +330,10 @@ export function InsightsFilterBar({
         <Checkbox
           checked={f.favoritesOnly}
           disabled={favoritesCount === 0 && !f.favoritesOnly}
-          onCheckedChange={(v) => dispatch(patchInsightsFilters({ favoritesOnly: !!v }))}
+          onCheckedChange={(v) => {
+            track("filter.favorites_only", v ? "on" : "off");
+            dispatch(patchInsightsFilters({ favoritesOnly: !!v }));
+          }}
         />
         <span className="inline-flex items-center gap-1">
           <Star className="size-3.5 fill-amber-400 text-amber-400" />
@@ -300,7 +347,10 @@ export function InsightsFilterBar({
       <label className="flex items-center gap-2 text-sm cursor-pointer h-9">
         <Checkbox
           checked={f.shortageOnly}
-          onCheckedChange={(v) => dispatch(patchInsightsFilters({ shortageOnly: !!v }))}
+          onCheckedChange={(v) => {
+            track("filter.shortage_only", v ? "on" : "off");
+            dispatch(patchInsightsFilters({ shortageOnly: !!v }));
+          }}
         />
         Shortages only
       </label>
@@ -308,7 +358,10 @@ export function InsightsFilterBar({
       <label className="flex items-center gap-2 text-sm cursor-pointer h-9">
         <Checkbox
           checked={f.dealsOnly}
-          onCheckedChange={(v) => dispatch(patchInsightsFilters({ dealsOnly: !!v }))}
+          onCheckedChange={(v) => {
+            track("filter.deals_only", v ? "on" : "off");
+            dispatch(patchInsightsFilters({ dealsOnly: !!v }));
+          }}
         />
         Deals available
       </label>
@@ -316,19 +369,28 @@ export function InsightsFilterBar({
       <label className="flex items-center gap-2 text-sm cursor-pointer h-9">
         <Checkbox
           checked={f.upperBoundUnknownOnly}
-          onCheckedChange={(v) => dispatch(patchInsightsFilters({ upperBoundUnknownOnly: !!v }))}
+          onCheckedChange={(v) => {
+            track("filter.upper_bound_unknown", v ? "on" : "off");
+            dispatch(patchInsightsFilters({ upperBoundUnknownOnly: !!v }));
+          }}
         />
         Unknown upper bound
       </label>
 
-      <ExternalTradeToggle className="h-9" />
+      <ExternalTradeToggle
+        className="h-9"
+        onToggle={(v) => track("filter.external_trades", v ? "on" : "off")}
+      />
 
       <Button
         variant="ghost"
         size="sm"
         className="h-9 ml-auto"
         disabled={isDefaultInsightsFilters(f)}
-        onClick={() => dispatch(resetInsightsFilters())}
+        onClick={() => {
+          track("filter.reset");
+          dispatch(resetInsightsFilters());
+        }}
       >
         Reset
       </Button>

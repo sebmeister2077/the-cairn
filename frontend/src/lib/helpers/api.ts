@@ -4681,6 +4681,42 @@ export interface UsageGranularityParams extends UsageWindowParams {
     granularity?: UsageGranularity;
 }
 
+export type MarketUsageAction = "control" | "item_open" | "export";
+
+export interface UsageMarketControls extends UsageWindow {
+    granularity: UsageGranularity;
+    page: "overview" | "insights";
+    page_views: { count: number; visitors: number };
+    summary: Record<MarketUsageAction, { count: number; visitors: number }>;
+    /** Distinct visitors with any recorded interaction on the page. */
+    interacted_visitors: number;
+    /** Sorted by `count` desc; `values` = most-picked values (top N). */
+    controls: Array<{
+        control: string;
+        count: number;
+        visitors: number;
+        values: Array<{ value: string; count: number; visitors: number }>;
+    }>;
+    open_sources: Array<{ source: "screener" | "highlight"; count: number; visitors: number }>;
+    top_opened_items: UsageConverterItemRow[];
+    highlight_opens: Array<{ detail: string; count: number; visitors: number }>;
+    /** `series` = "view", a control widget (e.g. "trends", "filter"), "item_open" or "export". */
+    timeline: Array<{ bucket: string; series: string; count: number }>;
+    recent: Array<{
+        created_at: string;
+        action: MarketUsageAction;
+        control: string | null;
+        value: string | null;
+        source: string | null;
+        detail: string | null;
+        item: string | null;
+        item_id: number | null;
+        position: number | null;
+        rows: number | null;
+        actor: string | null;
+    }>;
+}
+
 export type ItemSearchUsageAction =
     | "search"
     | "filter"
@@ -4825,6 +4861,24 @@ export const adminUsage = {
             from: p.from,
             to: p.to,
             granularity: p.granularity,
+            top_limit: p.top_limit,
+            recent_limit: p.recent_limit,
+        }, signal),
+    marketControls: (
+        p: UsageGranularityParams & {
+            page: "overview" | "insights";
+            values_limit?: number;
+            top_limit?: number;
+            recent_limit?: number;
+        },
+        signal?: AbortSignal,
+    ) =>
+        _usageGet<UsageMarketControls>("market-controls", {
+            page: p.page,
+            from: p.from,
+            to: p.to,
+            granularity: p.granularity,
+            values_limit: p.values_limit,
             top_limit: p.top_limit,
             recent_limit: p.recent_limit,
         }, signal),

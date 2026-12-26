@@ -61,6 +61,7 @@ _CATEGORY_BY_PREFIX = {
     "grouping": "grouping",
     "converter": "converter",
     "item_search": "item_search",
+    "market": "market",
 }
 
 

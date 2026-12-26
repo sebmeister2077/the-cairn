@@ -41,7 +41,8 @@ interface ScreenerTableProps<T> {
   sortDir?: "asc" | "desc";
   onSortChange?: (key: string, dir: "asc" | "desc") => void;
   maxHeightClass?: string;
-  onRowClick?: (row: T) => void;
+  /** `index` is the row's 0-based position in the sorted list. */
+  onRowClick?: (row: T, index: number) => void;
   /** Minimum content width (CSS length) that forces horizontal scroll. */
   minWidth?: string;
 }
@@ -163,7 +164,7 @@ export function ScreenerTable<T>({
               return (
                 <div
                   key={rowKey(row)}
-                  onClick={onRowClick ? () => onRowClick(row) : undefined}
+                  onClick={onRowClick ? () => onRowClick(row, vr.index) : undefined}
                   className={cn(
                     "absolute left-0 top-0 grid w-full items-center gap-2 border-b border-border/60 px-3 text-sm",
                     onRowClick && "cursor-pointer hover:bg-muted/50",

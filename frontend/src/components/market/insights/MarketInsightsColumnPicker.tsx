@@ -7,6 +7,7 @@ import { Popover, PopoverContent, PopoverTrigger } from "@/components/ui/popover
 import { Button } from "@/components/ui/button";
 import { Checkbox } from "@/components/ui/checkbox";
 import { Columns3 } from "lucide-react";
+import { recordMarketControl } from "@/lib/helpers/feature-analytics";
 
 // --------------------------------------------------------------------------- //
 // Column visibility picker
@@ -33,7 +34,14 @@ export function MarketInsightsColumnPicker({ hidden }: { hidden: string[] }) {
             >
               <Checkbox
                 checked={!hidden.includes(c.key)}
-                onCheckedChange={() => toggleInsightsColumn(c.key)}
+                onCheckedChange={() => {
+                  recordMarketControl(
+                    "insights",
+                    "screener.column",
+                    `${c.key}:${hidden.includes(c.key) ? "show" : "hide"}`,
+                  );
+                  toggleInsightsColumn(c.key);
+                }}
               />
               {c.label}
             </label>
@@ -44,7 +52,10 @@ export function MarketInsightsColumnPicker({ hidden }: { hidden: string[] }) {
             variant="ghost"
             size="sm"
             className="mt-1 h-7 w-full text-xs text-muted-foreground"
-            onClick={() => showAllInsightsColumns()}
+            onClick={() => {
+              recordMarketControl("insights", "screener.columns_reset");
+              showAllInsightsColumns();
+            }}
           >
             Show all
           </Button>

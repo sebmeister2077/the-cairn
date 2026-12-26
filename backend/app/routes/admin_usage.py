@@ -2242,6 +2242,285 @@ async def usage_item_search(
 
 
 # ---------------------------------------------------------------------------
+# /market-controls — Market Overview charts / Market Insights usage.
+#
+# Sourced from ``market.*`` rows (category ``market``) recorded by
+# ``usage_ingest.record_market_event``, scoped to one page via
+# ``metadata.page``, plus that page's ``page.view`` rows. A control id is
+# ``<widget>.<setting>``; the widget drives the timeline series.
+# ---------------------------------------------------------------------------
+
+_MARKET_PAGE_PATHS = {"overview": "/market", "insights": "/market/insights"}
+_MARKET_ACTIONS = ("control", "item_open", "export")
+
+
+@router.get("/market-controls")
+async def usage_market_controls(
+    _: str = Depends(require_admin),
+    page: str = Query(..., pattern="^(overview|insights)$"),
+    frm: Optional[str] = Query(None, alias="from"),
+    to: Optional[str] = Query(None),
+    granularity: str = Query("day"),
+    values_limit: int = Query(10, ge=1, le=50),
+    top_limit: int = Query(15, ge=1, le=100),
+    recent_limit: int = Query(50, ge=1, le=200),
+) -> dict:
+    """Per-control usage (with the values people pick), item opens, exports,
+    timeline and a recent feed for one market page, in one call."""
+    _ensure_db()
+    start, end = _resolve_window(frm, to)
+    gran = _resolve_granularity(granularity)
+    cache_key = (
+        "market_controls", page, _iso(start), _iso(end), gran,
+        int(values_limit), int(top_limit), int(recent_limit),
+    )
+    cached = _cache_get(cache_key)
+    if cached is not None:
+        return cached
+
+    path = _MARKET_PAGE_PATHS[page]
+    scope_params: List[Any] = [page, start, end]
+    scope_sql = (
+        "ue.category = 'market' AND ue.metadata->>'page' = %s "
+        "AND ue.created_at >= %s AND ue.created_at < %s"
+    )
+    control_sql = f"{scope_sql} AND ue.event_type = 'market.control' AND ue.metadata ? 'control'"
+    open_sql = f"{scope_sql} AND ue.event_type = 'market.item_open'"
+
+    summary: Dict[str, Dict[str, int]] = {
+        a: {"count": 0, "visitors": 0} for a in _MARKET_ACTIONS
+    }
+    interacted_visitors = 0
+    page_views = {"count": 0, "visitors": 0}
+    controls: List[Dict[str, Any]] = []
+    open_sources: List[Dict[str, Any]] = []
+    top_opened_items: List[Dict[str, Any]] = []
+    highlight_opens: List[Dict[str, Any]] = []
+    timeline: List[Dict[str, Any]] = []
+    recent: List[Dict[str, Any]] = []
+
+    with db.get_conn() as conn:
+        with conn.cursor(cursor_factory=psycopg2.extras.RealDictCursor) as cur:
+            cur.execute(
+                f"""SELECT event_type,
+                          COUNT(*)::int AS count,
+                          COUNT(DISTINCT {_VISITOR_SQL})::int AS visitors
+                     FROM usage_events ue
+                    WHERE {scope_sql}
+                 GROUP BY 1""",
+                scope_params,
+            )
+            for r in cur.fetchall():
+                action = r["event_type"].split(".", 1)[-1]
+                if action in summary:
+                    summary[action] = {
+                        "count": int(r["count"]),
+                        "visitors": int(r["visitors"] or 0),
+                    }
+
+            cur.execute(
+                f"""SELECT COUNT(DISTINCT {_VISITOR_SQL})::int AS visitors
+                     FROM usage_events ue
+                    WHERE {scope_sql}""",
+                scope_params,
+            )
+            r = cur.fetchone()
+            interacted_visitors = int((r or {}).get("visitors") or 0)
+
+            cur.execute(
+                f"""SELECT COUNT(*)::int AS count,
+                          COUNT(DISTINCT {_VISITOR_SQL})::int AS visitors
+                     FROM usage_events
+                    WHERE event_type = 'page.view'
+                      AND metadata->>'path' = %s
+                      AND created_at >= %s AND created_at < %s""",
+                [path, start, end],
+            )
+            r = cur.fetchone()
+            if r:
+                page_views = {"count": int(r["count"] or 0), "visitors": int(r["visitors"] or 0)}
+
+            cur.execute(
+                f"""SELECT ue.metadata->>'control' AS control,
+                          COUNT(*)::int AS count,
+                          COUNT(DISTINCT {_VISITOR_SQL})::int AS visitors
+                     FROM usage_events ue
+                    WHERE {control_sql}
+                 GROUP BY 1
+                 ORDER BY 2 DESC""",
+                scope_params,
+            )
+            by_control: Dict[str, Dict[str, Any]] = {}
+            for r in cur.fetchall():
+                entry = {
+                    "control": r["control"],
+                    "count": int(r["count"]),
+                    "visitors": int(r["visitors"] or 0),
+                    "values": [],
+                }
+                by_control[r["control"]] = entry
+                controls.append(entry)
+
+            cur.execute(
+                f"""SELECT control, value, count, visitors FROM (
+                        SELECT ue.metadata->>'control' AS control,
+                               ue.metadata->>'value' AS value,
+                               COUNT(*)::int AS count,
+                               COUNT(DISTINCT {_VISITOR_SQL})::int AS visitors,
+                               ROW_NUMBER() OVER (
+                                   PARTITION BY ue.metadata->>'control'
+                                   ORDER BY COUNT(*) DESC, ue.metadata->>'value'
+                               ) AS rn
+                          FROM usage_events ue
+                         WHERE {control_sql} AND ue.metadata ? 'value'
+                      GROUP BY 1, 2
+                    ) v
+                   WHERE rn <= %s
+                ORDER BY control, count DESC""",
+                [*scope_params, int(values_limit)],
+            )
+            for r in cur.fetchall():
+                entry = by_control.get(r["control"])
+                if entry is not None:
+                    entry["values"].append(
+                        {
+                            "value": r["value"],
+                            "count": int(r["count"]),
+                            "visitors": int(r["visitors"] or 0),
+                        }
+                    )
+
+            cur.execute(
+                f"""SELECT ue.metadata->>'source' AS source,
+                          COUNT(*)::int AS count,
+                          COUNT(DISTINCT {_VISITOR_SQL})::int AS visitors
+                     FROM usage_events ue
+                    WHERE {open_sql}
+                 GROUP BY 1
+                 ORDER BY 2 DESC""",
+                scope_params,
+            )
+            open_sources = [
+                {"source": r["source"], "count": int(r["count"]), "visitors": int(r["visitors"] or 0)}
+                for r in cur.fetchall()
+            ]
+
+            cur.execute(
+                f"""SELECT (ue.metadata->>'item_id')::int AS item_id,
+                          MAX(ue.metadata->>'item_name') AS name,
+                          COUNT(*)::int AS count,
+                          COUNT(DISTINCT {_VISITOR_SQL})::int AS visitors
+                     FROM usage_events ue
+                    WHERE {open_sql} AND ue.metadata ? 'item_id'
+                 GROUP BY 1
+                 ORDER BY 3 DESC, 4 DESC
+                    LIMIT %s""",
+                [*scope_params, int(top_limit)],
+            )
+            top_opened_items = [
+                {
+                    "item_id": int(r["item_id"]),
+                    "name": r["name"],
+                    "count": int(r["count"]),
+                    "visitors": int(r["visitors"] or 0),
+                }
+                for r in cur.fetchall()
+            ]
+
+            cur.execute(
+                f"""SELECT ue.metadata->>'detail' AS detail,
+                          COUNT(*)::int AS count,
+                          COUNT(DISTINCT {_VISITOR_SQL})::int AS visitors
+                     FROM usage_events ue
+                    WHERE {open_sql}
+                      AND ue.metadata->>'source' = 'highlight'
+                      AND ue.metadata ? 'detail'
+                 GROUP BY 1
+                 ORDER BY 2 DESC""",
+                scope_params,
+            )
+            highlight_opens = [
+                {"detail": r["detail"], "count": int(r["count"]), "visitors": int(r["visitors"] or 0)}
+                for r in cur.fetchall()
+            ]
+
+            cur.execute(
+                f"""SELECT date_trunc(%s, ue.created_at) AS bucket,
+                          CASE WHEN ue.event_type = 'market.control'
+                               THEN split_part(COALESCE(ue.metadata->>'control', ''), '.', 1)
+                               ELSE split_part(ue.event_type, '.', 2)
+                          END AS series,
+                          COUNT(*)::int AS count
+                     FROM usage_events ue
+                    WHERE {scope_sql}
+                 GROUP BY 1, 2
+                 UNION ALL
+                   SELECT date_trunc(%s, created_at) AS bucket,
+                          'view' AS series,
+                          COUNT(*)::int AS count
+                     FROM usage_events
+                    WHERE event_type = 'page.view'
+                      AND metadata->>'path' = %s
+                      AND created_at >= %s AND created_at < %s
+                 GROUP BY 1, 2
+                 ORDER BY 1""",
+                [gran, *scope_params, gran, path, start, end],
+            )
+            timeline = [
+                {"bucket": _iso(r["bucket"]), "series": r["series"], "count": int(r["count"])}
+                for r in cur.fetchall()
+            ]
+
+            cur.execute(
+                f"""SELECT ue.created_at AS created_at,
+                          ue.event_type AS event_type,
+                          ue.metadata AS metadata,
+                          u.display_name AS display_name
+                     FROM usage_events ue
+                     LEFT JOIN users u ON u.api_key_id::text = ue.actor_api_key_id
+                    WHERE {scope_sql}
+                 ORDER BY ue.created_at DESC
+                    LIMIT %s""",
+                [*scope_params, int(recent_limit)],
+            )
+            for r in cur.fetchall():
+                meta = r["metadata"] if isinstance(r["metadata"], dict) else {}
+                recent.append(
+                    {
+                        "created_at": _iso(r["created_at"]),
+                        "action": r["event_type"].split(".", 1)[-1],
+                        "control": meta.get("control"),
+                        "value": meta.get("value"),
+                        "source": meta.get("source"),
+                        "detail": meta.get("detail"),
+                        "item": meta.get("item_name"),
+                        "item_id": meta.get("item_id"),
+                        "position": meta.get("position"),
+                        "rows": meta.get("rows"),
+                        "actor": r["display_name"],
+                    }
+                )
+
+    payload = {
+        "from": _iso(start),
+        "to": _iso(end),
+        "granularity": gran,
+        "page": page,
+        "page_views": page_views,
+        "summary": summary,
+        "interacted_visitors": interacted_visitors,
+        "controls": controls,
+        "open_sources": open_sources,
+        "top_opened_items": top_opened_items,
+        "highlight_opens": highlight_opens,
+        "timeline": timeline,
+        "recent": recent,
+    }
+    _cache_put(cache_key, payload)
+    return payload
+
+
+# ---------------------------------------------------------------------------
 # /map-layers — TOPS map "Advanced Layers" usage aggregation.
 #
 # Sourced from ``layer.*`` rows (category ``map_layer``) recorded by

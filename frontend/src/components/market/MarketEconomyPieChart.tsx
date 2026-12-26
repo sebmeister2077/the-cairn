@@ -34,6 +34,7 @@ import { formatGears } from "@/lib/market/auction";
 import { customCategoryFor } from "@/lib/market/item-categories";
 import type { AuctionListing } from "@/models/auction";
 import { capitalize, cn } from "@/lib/helpers/utils";
+import { recordMarketControl } from "@/lib/helpers/feature-analytics";
 import { useTranslation } from "@/lib/i18n";
 
 /** Keep drawing individual slices until at least this many are shown… */
@@ -201,7 +202,12 @@ export function MarketEconomyPieChart({
 
   // Drilling: clicking a real (non-"Others") in-game category switches to the
   // per-item view scoped to that category, so you can see what's inside it.
+  const changeGroupBy = (next: GroupBy) => {
+    if (next !== groupBy) recordMarketControl("insights", "economy.group_by", next);
+    setGroupBy(next);
+  };
   const drillIntoCategory = (rawCategory: string) => {
+    recordMarketControl("insights", "economy.drill", rawCategory);
     setGroupBy("item");
     setCategory(rawCategory);
   };
@@ -226,7 +232,7 @@ export function MarketEconomyPieChart({
                 size="sm"
                 variant={groupBy === "item" ? "default" : "outline"}
                 aria-pressed={groupBy === "item"}
-                onClick={() => setGroupBy("item")}
+                onClick={() => changeGroupBy("item")}
               >
                 Items
               </Button>
@@ -234,7 +240,7 @@ export function MarketEconomyPieChart({
                 size="sm"
                 variant={groupBy === "category" ? "default" : "outline"}
                 aria-pressed={groupBy === "category"}
-                onClick={() => setGroupBy("category")}
+                onClick={() => changeGroupBy("category")}
               >
                 In-Game Category
               </Button>
@@ -242,7 +248,7 @@ export function MarketEconomyPieChart({
                 size="sm"
                 variant={groupBy === "custom" ? "default" : "outline"}
                 aria-pressed={groupBy === "custom"}
-                onClick={() => setGroupBy("custom")}
+                onClick={() => changeGroupBy("custom")}
               >
                 Cairn Category
               </Button>
@@ -250,7 +256,19 @@ export function MarketEconomyPieChart({
 
             {/* Category filter (only meaningful when grouping by item) */}
             {groupBy === "item" && (
-              <Select value={category} onValueChange={(v) => setCategory(v ?? ALL_CATEGORIES)}>
+              <Select
+                value={category}
+                onValueChange={(v) => {
+                  const next = v ?? ALL_CATEGORIES;
+                  if (next !== category)
+                    recordMarketControl(
+                      "insights",
+                      "economy.category",
+                      next === ALL_CATEGORIES ? "all" : next,
+                    );
+                  setCategory(next);
+                }}
+              >
                 <SelectTrigger className="h-8 w-44 shrink-0" aria-label="Category">
                   <SelectValue>
                     {category === ALL_CATEGORIES ? "All categories" : capitalize(category)}

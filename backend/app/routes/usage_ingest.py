@@ -938,6 +938,143 @@ async def record_item_search_event(
 
 
 # ---------------------------------------------------------------------------
+# Market Overview charts + Market Insights telemetry.
+#
+# Stored as ``market.<action>`` under category ``market``. ``control`` is one
+# settings change (chart metric, time window, filter, sort, …) identified by an
+# allow-listed ``<widget>.<setting>`` id per page, so the dashboard can show
+# which statistics people actually look at. Sliders / text inputs are debounced
+# on the frontend. ``item_open`` and ``export`` cover the Insights screener.
+# ---------------------------------------------------------------------------
+
+_MARKET_CONTROLS = {
+    "overview": frozenset(
+        {
+            "trends.metric",
+            "trends.cumulative",
+            "wealth.window",
+            "wealth.mode",
+            "wealth.percent",
+            "wealth.threshold",
+            "wealth.over_time_cumulative",
+            "wealth.roster",
+        }
+    ),
+    "insights": frozenset(
+        {
+            "settings.window",
+            "settings.volume_mode",
+            "settings.price_mode",
+            "economy.group_by",
+            "economy.category",
+            "economy.drill",
+            "filter.q",
+            "filter.custom_category",
+            "filter.category",
+            "filter.demand",
+            "filter.volatility",
+            "filter.liquidity",
+            "filter.confidence",
+            "filter.concentration",
+            "filter.trend",
+            "filter.price",
+            "filter.volume",
+            "filter.sell_through",
+            "filter.favorites_only",
+            "filter.shortage_only",
+            "filter.deals_only",
+            "filter.upper_bound_unknown",
+            "filter.external_trades",
+            "filter.reset",
+            "screener.sort",
+            "screener.column",
+            "screener.columns_reset",
+            "highlight.show_all",
+        }
+    ),
+}
+_MARKET_ACTIONS = frozenset({"control", "item_open", "export"})
+_MARKET_OPEN_SOURCES = frozenset({"screener", "highlight"})
+_MARKET_MAX_POSITION = 10_000
+_MARKET_MAX_EXPORT_ROWS = 100_000
+_MARKET_MAX_PER_WINDOW = 90
+_MARKET_WINDOW_SECONDS = 60
+
+
+@router.post("/market-event", status_code=204)
+async def record_market_event(
+    request: Request,
+    payload: dict,
+    x_api_key: Optional[str] = Header(default=None, alias="X-API-Key"),
+) -> None:
+    """Record one Market Overview / Insights interaction into ``usage_events``.
+
+    Body shape::
+
+        {"page": "overview", "action": "control", "control": "trends.metric",
+         "value": "gearsTraded"}
+        {"page": "insights", "action": "item_open", "source": "highlight",
+         "detail": "Most volatile", "item": {"id": 42, "name": "Iron ingot"}, "position": 3}
+        {"page": "insights", "action": "export", "rows": 120}
+    """
+    if not isinstance(payload, dict):
+        raise HTTPException(status_code=400, detail="invalid body")
+
+    page = payload.get("page")
+    if not isinstance(page, str) or page not in _MARKET_CONTROLS:
+        raise HTTPException(status_code=400, detail="invalid page")
+    action = payload.get("action")
+    if not isinstance(action, str) or action not in _MARKET_ACTIONS:
+        raise HTTPException(status_code=400, detail="invalid action")
+
+    metadata: dict = {"page": page}
+    if action == "control":
+        control = payload.get("control")
+        if not isinstance(control, str) or control not in _MARKET_CONTROLS[page]:
+            raise HTTPException(status_code=400, detail="invalid control")
+        metadata["control"] = control
+        raw_value = payload.get("value")
+        value = (
+            _item_search_query(raw_value) if control == "filter.q" else _validate_label(raw_value)
+        )
+        if value is not None:
+            metadata["value"] = value
+    elif action == "item_open":
+        source = payload.get("source")
+        if not isinstance(source, str) or source not in _MARKET_OPEN_SOURCES:
+            raise HTTPException(status_code=400, detail="invalid source")
+        item = _converter_item(payload.get("item"))
+        if item is None:
+            raise HTTPException(status_code=400, detail="invalid item")
+        metadata["source"] = source
+        metadata["item_id"] = item["id"]
+        metadata["item_name"] = item["name"]
+        position = _bounded_int(payload.get("position"), 1, _MARKET_MAX_POSITION)
+        if position is not None:
+            metadata["position"] = position
+        detail = _validate_label(payload.get("detail"))
+        if detail is not None:
+            metadata["detail"] = detail
+    else:  # export
+        rows = _bounded_int(payload.get("rows"), 0, _MARKET_MAX_EXPORT_ROWS)
+        if rows is not None:
+            metadata["rows"] = rows
+
+    ip_hash = _hash_ip(_get_client_ip(request))
+    check_scoped_rate_limit(
+        ip_hash, "market-event", _MARKET_MAX_PER_WINDOW, _MARKET_WINDOW_SECONDS
+    )
+
+    usage_events.record(
+        f"market.{action}",
+        actor_api_key_id=_optional_actor_id(x_api_key),
+        category="market",
+        metadata=metadata,
+        ip_hash=ip_hash,
+    )
+
+
+# ---------------------------------------------------------------------------
 # Public per-item view counts (powers the Item Search "Most views" sort).
 #
 # Aggregating every ``page.view`` row for the item route is comparatively

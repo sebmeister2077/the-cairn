@@ -11,7 +11,14 @@ import { patchAuctionFilters } from "@/store/slices/auctionFilters";
  * `auctionFilters.excludeExternalTrades` setting so all pages stay in sync.
  * `className` tunes the wrapper (e.g. `h-9` to align with a filter bar).
  */
-export function ExternalTradeToggle({ className }: { className?: string }) {
+export function ExternalTradeToggle({
+  className,
+  onToggle,
+}: {
+  className?: string;
+  /** Notified after the user flips the checkbox (e.g. for usage telemetry). */
+  onToggle?: (checked: boolean) => void;
+}) {
   const dispatch = useAppDispatch();
   const checked = useAppSelector((s) => s.auctionFilters.excludeExternalTrades);
   return (
@@ -19,9 +26,10 @@ export function ExternalTradeToggle({ className }: { className?: string }) {
       <label className="flex cursor-pointer items-center gap-2">
         <Checkbox
           checked={checked}
-          onCheckedChange={(v) =>
-            dispatch(patchAuctionFilters({ excludeExternalTrades: v === true }))
-          }
+          onCheckedChange={(v) => {
+            dispatch(patchAuctionFilters({ excludeExternalTrades: v === true }));
+            onToggle?.(v === true);
+          }}
         />
         Hide off-platform trades
       </label>

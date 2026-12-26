@@ -17,6 +17,7 @@ import { EntitiesSection } from "@/components/usage/sections/UsageItemPlayerSect
 import { IdentitiesSection } from "@/components/usage/sections/UsageIdentitiesSection";
 import { UsageItemSearchSection } from "@/components/usage/sections/UsageItemSearchSection";
 import { UsageMapLayersSection } from "@/components/usage/sections/UsageMapLayersSection";
+import { UsageMarketControlsSection } from "@/components/usage/sections/UsageMarketControlsSection";
 import { ModerationSection } from "@/components/usage/sections/UsageModerationSection";
 import { OverviewSection } from "@/components/usage/sections/UsageOverviewSection";
 import { PagesSection } from "@/components/usage/sections/UsagePagesSection";
@@ -48,6 +49,8 @@ type SectionKey =
   | "groupings"
   | "converter"
   | "item_search"
+  | "market_overview"
+  | "market_insights"
   | "admin"
   | "queues"
   | "downloads"
@@ -70,6 +73,8 @@ const SECTIONS: { key: SectionKey; label: string }[] = [
   { key: "groupings", label: "Groupings" },
   { key: "site_search", label: "Site Search" },
   { key: "item_search", label: "Item Search" },
+  { key: "market_overview", label: "Overview Charts" },
+  { key: "market_insights", label: "Insights" },
   { key: "entities", label: "Items & Players" },
   { key: "converter", label: "Converter" },
   // { key: "downloads", label: "Downloads" },
@@ -94,7 +99,11 @@ const GROUPS: { key: GroupKey; label: string; sections: SectionKey[] }[] = [
     label: "Web Map",
     sections: ["map_layers", "saved_routes", "route_planner", "groupings", "site_search"],
   },
-  { key: "market", label: "Market", sections: ["item_search", "entities", "converter"] },
+  {
+    key: "market",
+    label: "Market",
+    sections: ["market_overview", "market_insights", "item_search", "entities", "converter"],
+  },
   {
     key: "community",
     label: "Contributions & Admin",
@@ -307,6 +316,24 @@ export function AdminUsagePage() {
       )}
       {section === "item_search" && (
         <UsageItemSearchSection from={range.from} to={range.to} granularity={granularity} />
+      )}
+      {section === "market_overview" && (
+        <UsageMarketControlsSection
+          key="overview"
+          page="overview"
+          from={range.from}
+          to={range.to}
+          granularity={granularity}
+        />
+      )}
+      {section === "market_insights" && (
+        <UsageMarketControlsSection
+          key="insights"
+          page="insights"
+          from={range.from}
+          to={range.to}
+          granularity={granularity}
+        />
       )}
       {section === "admin" && (
         <AdminActivitySection from={range.from} to={range.to} granularity={granularity} />

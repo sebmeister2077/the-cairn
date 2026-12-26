@@ -28,6 +28,11 @@ import { useMarketPriceMode } from "@/hooks/useMarketPriceMode";
 import { useMarketVolumeMode } from "@/hooks/useMarketVolumeMode";
 import { useMarketWindow } from "@/hooks/useMarketWindow";
 import {
+  recordMarketControl,
+  recordMarketExport,
+  recordMarketItemOpen,
+} from "@/lib/helpers/feature-analytics";
+import {
   formatGears,
   formatRealTimeToSell,
   useAuctionListings,
@@ -54,6 +59,14 @@ export function MarketInsightsPage() {
   const [windowKey, setWindowKey] = useMarketWindow();
   const [volumeMode, setVolumeMode] = useMarketVolumeMode();
   const [priceMode, setPriceMode] = useMarketPriceMode();
+  const changeVolumeMode = (next: typeof volumeMode) => {
+    if (next !== volumeMode) recordMarketControl("insights", "settings.volume_mode", next);
+    setVolumeMode(next);
+  };
+  const changePriceMode = (next: typeof priceMode) => {
+    if (next !== priceMode) recordMarketControl("insights", "settings.price_mode", next);
+    setPriceMode(next);
+  };
   const hiddenColumns = useInsightsHiddenColumns();
   const catalogQ = useItemCatalog();
 
@@ -143,7 +156,10 @@ export function MarketInsightsPage() {
               variant={windowKey === w.key ? "default" : "outline"}
               aria-pressed={windowKey === w.key}
               title={w.hint}
-              onClick={() => setWindowKey(w.key)}
+              onClick={() => {
+                if (w.key !== windowKey) recordMarketControl("insights", "settings.window", w.key);
+                setWindowKey(w.key);
+              }}
             >
               {w.label}
             </Button>
@@ -155,7 +171,7 @@ export function MarketInsightsPage() {
             size="sm"
             variant={volumeMode === "price" ? "default" : "outline"}
             aria-pressed={volumeMode === "price"}
-            onClick={() => setVolumeMode("price")}
+            onClick={() => changeVolumeMode("price")}
           >
             Gears
           </Button>
@@ -163,7 +179,7 @@ export function MarketInsightsPage() {
             size="sm"
             variant={volumeMode === "unit" ? "default" : "outline"}
             aria-pressed={volumeMode === "unit"}
-            onClick={() => setVolumeMode("unit")}
+            onClick={() => changeVolumeMode("unit")}
           >
             Units
           </Button>
@@ -174,7 +190,7 @@ export function MarketInsightsPage() {
             size="sm"
             variant={priceMode === "median" ? "default" : "outline"}
             aria-pressed={priceMode === "median"}
-            onClick={() => setPriceMode("median")}
+            onClick={() => changePriceMode("median")}
           >
             Median
           </Button>
@@ -182,7 +198,7 @@ export function MarketInsightsPage() {
             size="sm"
             variant={priceMode === "weighted" ? "default" : "outline"}
             aria-pressed={priceMode === "weighted"}
-            onClick={() => setPriceMode("weighted")}
+            onClick={() => changePriceMode("weighted")}
           >
             Qty-weighted
           </Button>
@@ -231,7 +247,20 @@ export function MarketInsightsPage() {
           <MarketInsightsHighlightCard
             key={h.title}
             highlight={h}
-            onSelect={(itemId) => navigate(`/market/items/${itemId}`)}
+            onSelect={(itemId) => {
+              const index = h.rows.findIndex((r) => r.itemId === itemId);
+              const row = h.rows[index];
+              if (row) {
+                recordMarketItemOpen({
+                  page: "insights",
+                  source: "highlight",
+                  detail: h.title,
+                  item: { id: row.itemId, name: row.name },
+                  position: index + 1,
+                });
+              }
+              navigate(`/market/items/${itemId}`);
+            }}
           />
         ))}
       </div>
@@ -256,7 +285,8 @@ export function MarketInsightsPage() {
               size="sm"
               className="gap-1.5"
               disabled={filteredRows.length === 0}
-              onClick={() =>
+              onClick={() => {
+                recordMarketExport("insights", filteredRows.length);
                 downloadInsightsCsv(
                   filteredRows,
                   volumeMode,
@@ -264,8 +294,8 @@ export function MarketInsightsPage() {
                   (INSIGHTS_WINDOWS.find((w) => w.key === windowKey)?.label ?? windowKey)
                     .replace(/\s+/g, "-")
                     .toLowerCase(),
-                )
-              }
+                );
+              }}
             >
               <Download className="size-4" />
               Export CSV
@@ -296,11 +326,20 @@ export function MarketInsightsPage() {
               rowKey={(r) => r.itemId}
               sortKey={filters.sortKey}
               sortDir={filters.sortDir}
-              onSortChange={(key, dir) =>
-                dispatch(patchInsightsFilters({ sortKey: key, sortDir: dir }))
-              }
+              onSortChange={(key, dir) => {
+                recordMarketControl("insights", "screener.sort", `${key}:${dir}`);
+                dispatch(patchInsightsFilters({ sortKey: key, sortDir: dir }));
+              }}
               minWidth="1180px"
-              onRowClick={(r) => navigate(`/market/items/${r.itemId}`)}
+              onRowClick={(r, index) => {
+                recordMarketItemOpen({
+                  page: "insights",
+                  source: "screener",
+                  item: { id: r.itemId, name: r.name },
+                  position: index + 1,
+                });
+                navigate(`/market/items/${r.itemId}`);
+              }}
             />
           </div>
         )}

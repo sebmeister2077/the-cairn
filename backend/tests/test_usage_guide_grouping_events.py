@@ -217,3 +217,62 @@ def test_item_search_rejects_invalid_payloads(recorded, payload):
         _item_search(payload)
     assert exc.value.status_code == 400
     assert recorded == []
+
+
+def _market(payload, key=None):
+    return asyncio.run(u.record_market_event(_request(), payload, key))
+
+
+def test_market_control_records_page_control_and_value(recorded):
+    _market({"page": "overview", "action": "control", "control": "trends.metric", "value": "sold"})
+    _market({"page": "insights", "action": "control", "control": "filter.q", "value": " Iron  INGOT "})
+    _market({"page": "insights", "action": "control", "control": "filter.reset", "value": 5})
+    assert recorded[0][0] == "market.control"
+    assert recorded[0][1]["category"] == "market"
+    assert [kw["metadata"] for _, kw in recorded] == [
+        {"page": "overview", "control": "trends.metric", "value": "sold"},
+        {"page": "insights", "control": "filter.q", "value": "iron ingot"},
+        {"page": "insights", "control": "filter.reset"},
+    ]
+
+
+def test_market_item_open_and_export(recorded):
+    _market(
+        {
+            "page": "insights",
+            "action": "item_open",
+            "source": "highlight",
+            "detail": "Most volatile",
+            "item": {"id": 42, "name": "Iron ingot"},
+            "position": 0,
+        }
+    )
+    _market({"page": "insights", "action": "export", "rows": 12})
+    assert recorded[0][1]["metadata"] == {
+        "page": "insights",
+        "source": "highlight",
+        "item_id": 42,
+        "item_name": "Iron ingot",
+        "detail": "Most volatile",
+    }
+    assert recorded[1] == ("market.export", recorded[1][1])
+    assert recorded[1][1]["metadata"] == {"page": "insights", "rows": 12}
+
+
+@pytest.mark.parametrize(
+    "payload",
+    [
+        {"page": "listings", "action": "control", "control": "trends.metric"},
+        {"page": "overview", "action": "click"},
+        # Control ids are scoped to their page.
+        {"page": "overview", "action": "control", "control": "filter.q", "value": "x"},
+        {"page": "insights", "action": "control", "control": "evil.control"},
+        {"page": "insights", "action": "item_open", "source": "chip", "item": {"id": 1, "name": "x"}},
+        {"page": "insights", "action": "item_open", "source": "screener"},
+    ],
+)
+def test_market_rejects_invalid_payloads(recorded, payload):
+    with pytest.raises(HTTPException) as exc:
+        _market(payload)
+    assert exc.value.status_code == 400
+    assert recorded == []

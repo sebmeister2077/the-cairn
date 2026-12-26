@@ -99,3 +99,54 @@ export type ItemSearchEvent =
 export function recordItemSearchEvent(event: ItemSearchEvent): void {
     postUsageEvent("/usage/item-search-event", event);
 }
+
+export type MarketUsagePage = "overview" | "insights";
+
+/** One settings change on a market page; `control` is an allow-listed `<widget>.<setting>` id. */
+export function recordMarketControl(page: MarketUsagePage, control: string, value?: string): void {
+    postUsageEvent("/usage/market-event", { page, action: "control", control, value });
+}
+
+const MARKET_SETTLE_MS = 1000;
+const settleTimers = new Map<string, number>();
+const lastSettled = new Map<string, string | undefined>();
+
+/**
+ * Like {@link recordMarketControl}, for sliders / text inputs: only the value
+ * the control rests on for a moment is sent, and not again if unchanged.
+ */
+export function recordMarketControlSettled(
+    page: MarketUsagePage,
+    control: string,
+    value?: string,
+): void {
+    const key = `${page}:${control}`;
+    const pending = settleTimers.get(key);
+    if (pending != null) window.clearTimeout(pending);
+    settleTimers.set(
+        key,
+        window.setTimeout(() => {
+            settleTimers.delete(key);
+            if (lastSettled.has(key) && lastSettled.get(key) === value) return;
+            lastSettled.set(key, value);
+            recordMarketControl(page, control, value);
+        }, MARKET_SETTLE_MS),
+    );
+}
+
+/** An item opened from the Insights page (screener row or highlight card). */
+export function recordMarketItemOpen(event: {
+    page: MarketUsagePage;
+    source: "screener" | "highlight";
+    item: ConverterItemRef;
+    position?: number;
+    /** Highlight card title when `source` is "highlight". */
+    detail?: string;
+}): void {
+    postUsageEvent("/usage/market-event", { action: "item_open", ...event });
+}
+
+/** Screener CSV export. */
+export function recordMarketExport(page: MarketUsagePage, rows: number): void {
+    postUsageEvent("/usage/market-event", { page, action: "export", rows });
+}

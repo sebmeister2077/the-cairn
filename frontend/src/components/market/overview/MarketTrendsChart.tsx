@@ -23,6 +23,7 @@ import {
   GAME_HOURS_PER_DAY,
 } from "@/lib/constants/game-dates";
 import { movingAverage } from "@/lib/market/chart";
+import { recordMarketControl } from "@/lib/helpers/feature-analytics";
 
 // The metrics a viewer can chart over in-game time. `gears` flags currency
 // values so the axis/tooltip render with the gears formatter; `pct` flags a
@@ -228,7 +229,10 @@ export function MarketOverviewTrendsChart({
             size="sm"
             variant={showCumulative ? "default" : "outline"}
             disabled={metric.noCumulative}
-            onClick={() => setCumulative((c) => !c)}
+            onClick={() => {
+              recordMarketControl("overview", "trends.cumulative", cumulative ? "off" : "on");
+              setCumulative((c) => !c);
+            }}
             title={metric.noCumulative ? "Ratios can't be accumulated" : undefined}
           >
             {showCumulative ? "Cumulative" : "Per month"}
@@ -242,7 +246,10 @@ export function MarketOverviewTrendsChart({
               size="sm"
               variant={m.key === metricKey ? "default" : "outline"}
               className="h-7 px-2.5 text-xs"
-              onClick={() => setMetricKey(m.key)}
+              onClick={() => {
+                if (m.key !== metricKey) recordMarketControl("overview", "trends.metric", m.key);
+                setMetricKey(m.key);
+              }}
             >
               {m.label}
             </Button>

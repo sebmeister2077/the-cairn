@@ -15,6 +15,7 @@ import {
   DialogTitle,
   DialogTrigger,
 } from "@/components/ui/dialog";
+import { recordMarketControl } from "@/lib/helpers/feature-analytics";
 
 // How many items each highlight card shows inline, and the max it keeps for the
 // "show all" popup.
@@ -64,7 +65,11 @@ export function MarketInsightsHighlightCard({
           <>
             <ol className="space-y-1">{preview.map((r, i) => renderRow(r, i + 1))}</ol>
             {hasMore ? (
-              <Dialog>
+              <Dialog
+                onOpenChange={(open) => {
+                  if (open) recordMarketControl("insights", "highlight.show_all", highlight.title);
+                }}
+              >
                 <DialogTrigger
                   render={
                     <Button

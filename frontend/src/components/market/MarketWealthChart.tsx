@@ -50,6 +50,7 @@ import {
 import { StatCard } from "@/components/usage/StatCard";
 import { formatGears } from "@/lib/market/auction";
 import { cn } from "@/lib/helpers/utils";
+import { recordMarketControl, recordMarketControlSettled } from "@/lib/helpers/feature-analytics";
 import { useAppDispatch, useAppSelector } from "@/store/hooks";
 import {
   setWealthMode,
@@ -183,6 +184,16 @@ export function MarketWealthChart({
   const percent = useAppSelector((s) => s.marketWealth.percent);
   const threshold = useAppSelector((s) => s.marketWealth.threshold);
   const effThreshold = threshold ?? defaultThreshold;
+
+  const setPercent = (v: number) => {
+    recordMarketControlSettled("overview", "wealth.percent", String(v));
+    dispatch(setWealthPercent(v));
+  };
+  const setThreshold = (v: number) => {
+    // 2 significant figures keeps the recorded values groupable.
+    recordMarketControlSettled("overview", "wealth.threshold", String(Number(v.toPrecision(2))));
+    dispatch(setWealthThreshold(v));
+  };
 
   // Prefix sums for the flow arrays + running wealth, so any cutoff `k` is O(1).
   const sums = useMemo(() => {
@@ -448,7 +459,7 @@ export function MarketWealthChart({
     if (!amountRange) return;
     const { logLo, logHi, lo } = amountRange;
     const w = Math.exp(logLo + (pos / AMOUNT_SLIDER_STEPS) * (logHi - logLo));
-    dispatch(setWealthThreshold(Math.max(lo, Math.round(w))));
+    setThreshold(Math.max(lo, Math.round(w)));
   };
 
   const eliteLabel =
@@ -529,7 +540,10 @@ export function MarketWealthChart({
                 variant={windowKey === w.key ? "default" : "outline"}
                 className="h-7 px-2.5 text-xs"
                 title={w.hint}
-                onClick={() => setWindowKey(w.key)}
+                onClick={() => {
+                  if (w.key !== windowKey) recordMarketControl("overview", "wealth.window", w.key);
+                  setWindowKey(w.key);
+                }}
               >
                 {w.label}
               </Button>
@@ -541,7 +555,13 @@ export function MarketWealthChart({
         <div className="space-y-3 rounded-lg border bg-muted/30 p-3">
           <div className="flex flex-wrap items-center justify-between gap-2">
             <span className="text-sm font-medium">Define the elite by</span>
-            <Tabs value={mode} onValueChange={(v) => dispatch(setWealthMode(v as EliteMode))}>
+            <Tabs
+              value={mode}
+              onValueChange={(v) => {
+                if (v !== mode) recordMarketControl("overview", "wealth.mode", v as EliteMode);
+                dispatch(setWealthMode(v as EliteMode));
+              }}
+            >
               <TabsList className="h-8">
                 <TabsTrigger value="percent" className="text-xs">
                   Top %
@@ -574,7 +594,7 @@ export function MarketWealthChart({
                 min={1}
                 max={50}
                 step={1}
-                onValueChange={(v) => dispatch(setWealthPercent(v))}
+                onValueChange={(v) => setPercent(v)}
                 snapMarkers={PERCENT_PRESETS.map((v) => ({ value: v }))}
                 aria-label="Elite share of traders (percent)"
               />
@@ -585,7 +605,7 @@ export function MarketWealthChart({
                     size="sm"
                     variant={percent === v ? "default" : "outline"}
                     className="h-6 px-2 text-xs"
-                    onClick={() => dispatch(setWealthPercent(v))}
+                    onClick={() => setPercent(v)}
                   >
                     {v}%
                   </Button>
@@ -624,7 +644,7 @@ export function MarketWealthChart({
                     value={Math.round(effThreshold)}
                     onChange={(e) => {
                       const v = Number(e.target.value);
-                      dispatch(setWealthThreshold(Number.isFinite(v) && v >= 0 ? v : 0));
+                      setThreshold(Number.isFinite(v) && v >= 0 ? v : 0);
                     }}
                     className="h-7 w-24 text-right tabular-nums"
                     aria-label="Minimum net worth (gears)"
@@ -757,7 +777,14 @@ export function MarketWealthChart({
               <Button
                 size="sm"
                 variant={overTimeCumulative ? "default" : "outline"}
-                onClick={() => setOverTimeCumulative((c) => !c)}
+                onClick={() => {
+                  recordMarketControl(
+                    "overview",
+                    "wealth.over_time_cumulative",
+                    overTimeCumulative ? "off" : "on",
+                  );
+                  setOverTimeCumulative((c) => !c);
+                }}
               >
                 {overTimeCumulative ? "Cumulative" : "Per month"}
               </Button>
@@ -920,7 +947,11 @@ export function MarketWealthChart({
  *  that player's market profile. */
 function EliteRoster({ elite, label }: { elite: WealthPlayer[]; label: string }) {
   return (
-    <Dialog>
+    <Dialog
+      onOpenChange={(open) => {
+        if (open) recordMarketControl("overview", "wealth.roster", "open");
+      }}
+    >
       <DialogTrigger render={<Button variant="outline" size="sm" className="w-full sm:w-auto" />}>
         {`See the ${elite.length.toLocaleString()} elite seraph${elite.length === 1 ? "" : "s"} →`}
       </DialogTrigger>
