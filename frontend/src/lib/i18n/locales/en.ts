@@ -166,7 +166,7 @@ export const en = {
             kofi: "Donate on Ko-fi",
             openInNew: "Opens in a new tab",
             disclaimer:
-                "Donations are voluntary and never buy access, features, or support. Cairn is not affiliated with or endorsed by Anego Studios.",
+                "Donations are voluntary and never buy access, features, or support.",
             cardTitle: "Support the project",
             cardBody:
                 "Cairn is free to use and always will be — it is an unofficial fan project run as a hobby. If you would like to help cover its hosting and running costs, you can leave a voluntary donation. It is entirely optional and never unlocks anything.",
