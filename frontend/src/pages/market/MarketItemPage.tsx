@@ -35,6 +35,7 @@ import {
   useAuctionListings,
   useAuctionSummary,
   formatGears,
+  isPricedPerUnit,
   formatRealTimeToSell,
   percentileSorted,
   weightedMedian,
@@ -617,7 +618,11 @@ export function MarketItemPage() {
   // stack prices — but only when we actually know the item's stack size (a stack
   // of more than one), since otherwise there's nothing to convert to. Liquids
   // are always priced per litre (there's no stack), so they never fall back.
-  const perUnitUseful = isLiquid || (insight?.priceStats?.median ?? 0) >= 2 || stackSize <= 1;
+  const perUnitUseful = isPricedPerUnit({
+    liquid: isLiquid,
+    medianPerUnit: insight?.priceStats?.median,
+    stackSize,
+  });
   const chartPrices = perUnitUseful ? soldPpu : soldStackPrices;
   // The noun for a single priced unit: liquids are measured in litres.
   const unitWord = isLiquid ? "litre" : "unit";

@@ -30,6 +30,7 @@ import {
   useItemCatalog,
   useItemImages,
   formatGears,
+  isPricedPerUnit,
 } from "@/lib/market/auction";
 import { marketRarity, RARITY_LABELS, RARITY_COLORS, RARITY_RANK } from "@/lib/market/item-sources";
 import { useItemViews } from "@/lib/market/item-views";
@@ -88,8 +89,10 @@ interface SearchRow {
   listings: number;
   unitsSold: number;
   gearsTraded: number;
-  median: number | null;
-  weighted: number | null;
+  /** Fair price in gears, per `priceUnit`. */
+  fairPrice: number | null;
+  priceUnit: "unit" | "litre" | "stack";
+  stackSize: number;
   rarity: Rarity | null;
 }
 
@@ -166,6 +169,14 @@ export function MarketItemsPage() {
     return Object.entries(catalog).map(([idStr, entry]) => {
       const itemId = Number(idStr);
       const st = statsById.get(itemId);
+      const liquid = entry.liquid || entry.category === "liquid";
+      const stackSize = entry.maxStackSize || 1;
+      const perUnit = isPricedPerUnit({
+        liquid,
+        medianPerUnit: st?.priceStats?.median,
+        stackSize,
+      });
+      const weighted = st?.weightedPricePerUnit ?? null;
       return {
         itemId,
         name: entry.name,
@@ -176,8 +187,9 @@ export function MarketItemsPage() {
         listings: st?.listings ?? 0,
         unitsSold: st?.unitsSold ?? 0,
         gearsTraded: st?.gearsTraded ?? 0,
-        median: st?.priceStats?.median ?? null,
-        weighted: st?.weightedPricePerUnit ?? null,
+        fairPrice: weighted != null && !perUnit ? weighted * stackSize : weighted,
+        priceUnit: liquid ? "litre" : perUnit ? "unit" : "stack",
+        stackSize,
         rarity: marketRarity(entry.code),
       };
     });
@@ -526,7 +538,6 @@ export function MarketItemsPage() {
               <TableHead>Category</TableHead>
               <TableHead>Rarity</TableHead>
               <TableHead className="text-right">Fair price</TableHead>
-              {/* <TableHead className="text-right">Weighted price</TableHead> */}
               <TableHead className="text-right">Units sold</TableHead>
               <TableHead className="text-right">Listings</TableHead>
               <TableHead className="text-right">Gears traded</TableHead>
@@ -564,11 +575,18 @@ export function MarketItemsPage() {
                     <span className="text-muted-foreground">—</span>
                   )}
                 </TableCell>
-                {/* <TableCell className="text-right tabular-nums">
-                  {it.median != null ? formatGears(it.median) : "—"}
-                </TableCell> */}
                 <TableCell className="text-right tabular-nums">
-                  {it.weighted != null ? formatGears(it.weighted) : "—"}
+                  {it.fairPrice != null ? (
+                    <span
+                      className="whitespace-nowrap"
+                      title={it.priceUnit === "stack" ? `Full stack of ${it.stackSize}` : undefined}
+                    >
+                      {formatGears(it.fairPrice)}
+                      <span className="text-xs text-muted-foreground"> / {it.priceUnit}</span>
+                    </span>
+                  ) : (
+                    "—"
+                  )}
                 </TableCell>
                 <TableCell className="text-right tabular-nums">{num(it.unitsSold)}</TableCell>
                 <TableCell className="text-right tabular-nums">{num(it.listings)}</TableCell>

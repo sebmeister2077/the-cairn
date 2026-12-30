@@ -229,6 +229,19 @@ export function formatGears(n: number): string {
 }
 
 /**
+ * Whether an item's price reads better per unit (or litre) than per full stack.
+ * Below 2 gears per unit the per-unit figure rounds poorly, so cheap stackable
+ * items are quoted per stack. Liquids have no stack and always stay per litre.
+ */
+export function isPricedPerUnit(item: {
+    liquid: boolean;
+    medianPerUnit: number | null | undefined;
+    stackSize: number;
+}): boolean {
+    return item.liquid || (item.medianPerUnit ?? 0) >= 2 || item.stackSize <= 1;
+}
+
+/**
  * Label for a single listing row. Clutter items are grouped under a base item
  * (e.g. "Toy"), but an individual listing shows its exact variant (e.g. "toy7")
  * so the specific object is visible on the board. Non-clutter listings fall back
