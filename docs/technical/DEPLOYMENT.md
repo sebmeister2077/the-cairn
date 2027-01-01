@@ -173,13 +173,34 @@ Run as the administrator account, after these files are on `main`.
 
 ### Moving the Windows app
 
-The current ingest URL is compiled into released versions of the Windows app.
+Released versions of the Windows app have an ingest URL compiled in. Versions with server
+discovery first read `https://the-cairn.com/server.json`, which is the static file
+`frontend/public/server.json` served by the website on Vercel:
+
+```json
+{ "api": "https://ingest.the-cairn.com" }
+```
+
+`api` replaces the compiled-in license and publish URLs, so moving the ingest API to a
+new host only needs this file changed and the website redeployed. It is a static file:
+no extra running service. Apps cache the last value, so a website outage keeps them on
+the previous host. URLs a user passes with `--license-url` / `--publish-url` are not
+replaced. `api` must be `https`.
+
+Vercel serves a real file before the `/(.*)` → `/index.html` rewrite in
+`frontend/vercel.json`, and revalidates static files on every request, so a deploy
+takes effect immediately. Do not rename or move the file: released apps request this
+exact URL.
+
+To move the ingest API:
 
 1. Test one machine first by starting the app with
    `--publish-url https://<ingest-hostname> --license-url https://<ingest-hostname>`.
-2. Set `RUN_SCHEDULED_JOBS=never` on the free web host.
-3. Release a Windows app version with the new URL as default.
-4. Keep the old ingest host running until its logs show no more app traffic.
+2. Change `frontend/public/server.json` and deploy the website. Apps with server
+   discovery switch on their next start.
+3. Set `RUN_SCHEDULED_JOBS=never` on the free web host.
+4. Keep the old ingest host running until its logs show no more app traffic. Older app
+   versions without server discovery keep using their compiled-in URL until they update.
 
 Both hosts may receive uploads during the overlap. Each rebuild reads all sources
 from R2, so the worst case is a briefly outdated file until the next upload.
@@ -262,7 +283,7 @@ Backups should be implemented and tested before storing important production dat
 | Ingest API Compose deployment | Running on the server |
 | Automated deployment workflow | Working |
 | Node.js application | Not created |
-| Public API hostnames | Ingest API configured; Windows app not yet switched to it |
+| Public API hostnames | Ingest API on `https://ingest.the-cairn.com`; Windows app defaults to it and reads `server.json` (next release) |
 | Application monitoring and backups | To be implemented |
 
 ## 10. Important maintenance principle
