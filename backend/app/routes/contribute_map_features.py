@@ -48,6 +48,7 @@ import io
 import json
 import logging
 import os
+import re
 import subprocess
 import sys
 import tempfile
@@ -60,7 +61,7 @@ from fastapi import APIRouter, Depends, Header, HTTPException, Request, Response
 
 from ..auth import is_admin_key, verify_api_key, verify_permission
 from ..config import settings
-from ..core import database
+from ..core import contribution_inbox, contribution_processing, database
 from ..core import map_features_merge, map_features_raw_store, map_features_rebuild
 
 logger = logging.getLogger("uvicorn.error")
@@ -296,7 +297,17 @@ async def receive_map_features(
         raw = await _read_compressed_body(request)
         loop = asyncio.get_running_loop()
         try:
-            if settings.MAP_FEATURES_INGEST_SUBPROCESS:
+            if not contribution_processing.is_processor():
+                # Not the processing instance: small bodies are handled as usual,
+                # a big full snapshot only goes to the inbox (never parsed here).
+                actor_hint = x_actor_name or row.get("name") or ""
+                result = await loop.run_in_executor(
+                    None,
+                    functools.partial(
+                        _ingest_light, raw, content_encoding, key_id, client_hash, actor_hint
+                    ),
+                )
+            elif settings.MAP_FEATURES_INGEST_SUBPROCESS:
                 try:
                     result = await loop.run_in_executor(
                         None,
@@ -381,20 +392,26 @@ def _process_ingest_body(
 
 
 def _run_ingest_child(
-    raw: bytes, content_encoding: Optional[str], key_id: str, client_hash: str
+    raw: bytes,
+    content_encoding: Optional[str],
+    key_id: str,
+    client_hash: str,
+    mode: str = "ingest",
 ) -> Dict[str, Any]:
     """Process one contribution in a short-lived subprocess so the heavy parse/
     filter/re-encode heap — and the arena fragmentation it leaves behind — is
     fully reclaimed by the OS on exit. The compressed body is handed over via a
     temp file (it can be several MB). Returns the ingest result dict; re-raises a
     client-facing HTTPException, or :class:`_IngestSubprocessError` on infra
-    failure (so the caller can fall back to in-process)."""
+    failure (so the caller can fall back to in-process). ``mode="promote"`` runs
+    :func:`_promote_body` (storing a queued inbox snapshot) instead."""
     tmp = tempfile.NamedTemporaryFile(prefix="mf-ingest-", suffix=".bin", delete=False)
     try:
         tmp.write(raw)
         tmp.close()
         env = dict(os.environ)
         env["MAP_FEATURES_INGEST_RUN_CHILD"] = "1"
+        env["MAP_FEATURES_INGEST_MODE"] = mode
         env["MAP_FEATURES_INGEST_BODY_PATH"] = tmp.name
         env["MAP_FEATURES_INGEST_CONTENT_ENCODING"] = content_encoding or ""
         env["MAP_FEATURES_INGEST_KEY_ID"] = key_id
@@ -447,6 +464,195 @@ def _as_int(v: Any) -> Optional[int]:
     return v if isinstance(v, int) and not isinstance(v, bool) else None
 
 
+# --------------------------------------------------------------------------- #
+# Non-processing instances: inbox for big full snapshots
+# --------------------------------------------------------------------------- #
+_DELTA_HEAD_RE = re.compile(rb'^\s*(?:\xef\xbb\xbf)?\{\s*"type"\s*:\s*"delta"')
+_INBOX_SUFFIX = ".json.gz"
+# An inbox object no state row points at is an in-flight upload for this long,
+# then an orphan from a failed request.
+_ORPHAN_AGE_SECONDS = 600
+
+
+def _inbox_prefix() -> str:
+    return contribution_inbox.map_features_prefix()
+
+
+def _body_head(raw: bytes, gzipped: bool, n: int = 256) -> bytes:
+    if not gzipped:
+        return raw[:n]
+    try:
+        return zlib.decompressobj(16 + zlib.MAX_WBITS).decompress(raw, n)
+    except zlib.error:
+        return b""
+
+
+def _ingest_light(
+    raw: bytes,
+    content_encoding: Optional[str],
+    key_id: str,
+    client_hash: str,
+    actor: str = "",
+) -> Dict[str, Any]:
+    """Ingest on an instance that is not the contribution processor. Bodies up
+    to ``CONTRIBUTION_LIGHT_MAX_BODY_BYTES`` (uncompressed) are cheap and handled
+    normally. A bigger full snapshot is only gzip-checked and stored in the
+    inbox; a bigger delta answers 409 so the client sends a full snapshot."""
+    gzipped = bool(content_encoding and "gzip" in content_encoding.lower())
+    try:
+        size = (
+            contribution_inbox.check_gzip_stream(raw, settings.MAP_FEATURES_MAX_BODY_BYTES)
+            if gzipped
+            else len(raw)
+        )
+    except contribution_inbox.InboxBodyError as exc:
+        raise HTTPException(status_code=exc.status, detail=exc.detail)
+    if size <= settings.CONTRIBUTION_LIGHT_MAX_BODY_BYTES:
+        return _process_ingest_body(raw, content_encoding, key_id, client_hash)
+    if _DELTA_HEAD_RE.match(_body_head(raw, gzipped)):
+        raise HTTPException(
+            status_code=409, detail="delta too large for this server — send a full snapshot"
+        )
+    gz = raw if gzipped else contribution_inbox.gzip_bytes(raw)
+    return _queue_full(key_id, gz, client_hash, actor)
+
+
+def _queue_full(key_id: str, gz: bytes, client_hash: str, actor: str = "") -> Dict[str, Any]:
+    """Store a full snapshot in the inbox and start the new epoch now, so the
+    client's deltas apply on top of it. The processor stores it as the base
+    later (see :func:`promote_inbox`)."""
+    inbox_key = f"{_inbox_prefix()}/{key_id}/{contribution_inbox.new_object_name(_INBOX_SUFFIX)}"
+    contribution_inbox.put(inbox_key, gz, {"actor": actor.encode("ascii", "ignore").decode()[:200]})
+    # Same order as a direct full upload: data first, then the old deltas, then
+    # the state (so a crash never leaves a stored hash without its data).
+    now_iso = datetime.now(timezone.utc).isoformat()
+    with database.map_features_contrib_lock(key_id):
+        map_features_raw_store.delete_deltas(key_id)
+        epoch = database.replace_map_features_contrib_state(
+            key_id, client_hash or None, now_iso, pending_inbox_key=inbox_key
+        )
+    return {
+        "status": "queued",
+        "type": "full",
+        "protocol": PROTOCOL_VERSION,
+        "epoch": epoch,
+        "version": 0,
+        "_log": f"full queued for the processor bytes={len(gz)} epoch={epoch}",
+    }
+
+
+def _promote_body(gz: bytes, key_id: str) -> Dict[str, Any]:
+    """Filter a queued full snapshot and store it as the contributor's base.
+    ``accepted == 0`` means nothing usable was stored. Raises HTTPException for
+    an unreadable body."""
+    raw = _decompress_gzip_capped(gz, settings.MAP_FEATURES_MAX_BODY_BYTES)
+    try:
+        doc = json.loads(raw.decode("utf-8", errors="replace"))
+    except (json.JSONDecodeError, ValueError) as exc:
+        raise HTTPException(status_code=400, detail=f"invalid JSON body: {exc}")
+    del raw
+    if not isinstance(doc, dict):
+        raise HTTPException(status_code=422, detail="body must be a JSON object")
+    filtered, received, accepted = _filter_document(doc)
+    del doc
+    if accepted:
+        buf = io.BytesIO()
+        with gzip.GzipFile(fileobj=buf, mode="wb", mtime=0) as out:
+            out.write(json.dumps(filtered, separators=(",", ":")).encode("utf-8"))
+        map_features_raw_store.put_raw(key_id, buf.getvalue())
+    return {"received": received, "accepted": accepted}
+
+
+def _promote_key(key_id: str, inbox_key: str) -> "tuple[Dict[str, Any], Optional[str]]":
+    """Store one queued snapshot; returns ``(result, actor)``."""
+    obj = contribution_inbox.get(inbox_key)
+    if obj is None:
+        raise HTTPException(status_code=404, detail="queued snapshot disappeared")
+    actor = (obj.get("metadata") or {}).get("actor") or None
+    if settings.MAP_FEATURES_INGEST_SUBPROCESS:
+        try:
+            return _run_ingest_child(obj["body"], "gzip", key_id, "", mode="promote"), actor
+        except _IngestSubprocessError as exc:
+            logger.warning("[map-features-ingest] promote subprocess failed (%s) — in-process.", exc)
+    return _promote_body(obj["body"], key_id), actor
+
+
+def promote_inbox() -> int:
+    """Processor side: store every contributor's pending full snapshot as its
+    base (only the one ``pendingInboxKey`` points at) and delete inbox objects
+    nothing points at once they are old enough not to be in flight. Returns the
+    number of snapshots stored. Transient errors are logged and the snapshot is
+    retried on the next rebuild."""
+    prefix = _inbox_prefix() + "/"
+    by_key: Dict[str, List[Dict[str, Any]]] = {}
+    for obj in contribution_inbox.list_objects(prefix):
+        rel = obj["key"][len(prefix):]
+        if "/" in rel and rel.endswith(_INBOX_SUFFIX):
+            by_key.setdefault(rel.split("/", 1)[0], []).append(obj)
+    pending_by_key = database.list_map_features_pending_inbox()
+
+    promoted = 0
+    now = datetime.now(timezone.utc)
+    for key_id in sorted(set(by_key) | set(pending_by_key)):
+        objs = by_key.get(key_id, [])
+        pending = pending_by_key.get(key_id)
+        to_delete = [
+            o["key"]
+            for o in objs
+            if o["key"] != pending
+            and hasattr(o.get("last_modified"), "timestamp")
+            and (now - o["last_modified"]).total_seconds() > _ORPHAN_AGE_SECONDS
+        ]
+        if pending and any(o["key"] == pending for o in objs):
+            if _promote_pending(key_id, pending):
+                promoted += 1
+        elif pending and not contribution_inbox.exists(pending):
+            logger.warning(
+                "[map-features-ingest] key=%s pending snapshot %s is missing; forcing a resync",
+                key_id,
+                pending,
+            )
+            database.reject_map_features_pending_inbox(key_id, pending)
+        contribution_inbox.delete(to_delete)
+    return promoted
+
+
+def _promote_pending(key_id: str, pending: str) -> bool:
+    """Store ``pending`` as the base while holding the contributor's lock, so a
+    full snapshot stored directly in the meantime can't be overwritten by it.
+    True when it was stored."""
+    with database.map_features_contrib_lock(key_id):
+        state = database.get_map_features_contrib_state(key_id) or {}
+        if state.get("pendingInboxKey") != pending:
+            return False  # superseded; the stale object ages out of the inbox
+        actor = None
+        try:
+            result, actor = _promote_key(key_id, pending)
+        except HTTPException as exc:
+            result = {"accepted": 0, "error": exc.detail}
+        except Exception as exc:  # noqa: BLE001 — retried next rebuild
+            logger.warning("[map-features-ingest] could not store queued %s: %s", pending, exc)
+            return False
+        if result.get("accepted"):
+            database.clear_map_features_pending_inbox(key_id, pending)
+            map_features_rebuild.note_contributor(key_id, actor)
+            logger.info(
+                "[map-features-ingest] key=%s stored queued full snapshot accepted=%s",
+                key_id,
+                result.get("accepted"),
+            )
+        else:
+            # Nothing usable: keep the old base and make the client resync.
+            database.reject_map_features_pending_inbox(key_id, pending)
+            logger.warning(
+                "[map-features-ingest] key=%s queued snapshot rejected (%s)",
+                key_id,
+                result.get("error") or "no plausible features",
+            )
+    contribution_inbox.delete([pending])
+    return bool(result.get("accepted"))
+
+
 def _str_or_none(v: Any) -> Optional[str]:
     return v if isinstance(v, str) and v else None
 
@@ -465,10 +671,12 @@ def _ingest_full(
         gz.write(json.dumps(filtered, separators=(",", ":")).encode("utf-8"))
     gz_bytes = buf.getvalue()
 
-    map_features_raw_store.put_raw(key_id, gz_bytes)
-    map_features_raw_store.delete_deltas(key_id)
     result_hash = client_hash or _str_or_none(doc.get("resultHash"))
-    epoch = database.replace_map_features_contrib_state(key_id, result_hash, now_iso)
+    # Locked so a queued snapshot being promoted can't overwrite this base.
+    with database.map_features_contrib_lock(key_id):
+        map_features_raw_store.put_raw(key_id, gz_bytes)
+        map_features_raw_store.delete_deltas(key_id)
+        epoch = database.replace_map_features_contrib_state(key_id, result_hash, now_iso)
 
     counts = {c: len(filtered.get(k, [])) for k, c in map_features_merge.CATEGORIES}
     return {

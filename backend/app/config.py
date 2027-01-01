@@ -174,6 +174,31 @@ class Settings:
     # lease row). Defaults to ``<hostname>:<pid>`` when empty.
     INSTANCE_LABEL: str = os.environ.get("INSTANCE_LABEL", "").strip()
 
+    # --- Contribution processing (VSProxy / VsAuctionExport uploads) ---
+    # Whether this instance may parse, merge and publish the big auction +
+    # map-features contributions. Instances with this off still ACCEPT uploads:
+    # they store the raw gzipped body in a private R2 inbox and queue the work in
+    # Postgres for the processing instance. Set it to false on small hosts that
+    # would run out of memory. When several instances have it on, a Postgres
+    # lease picks one active processor.
+    PROCESS_CONTRIBUTIONS: bool = os.environ.get(
+        "PROCESS_CONTRIBUTIONS", "true"
+    ).strip().lower() not in ("0", "false", "no", "off")
+    # How often the processor polls the work queue (seconds).
+    CONTRIBUTION_POLL_SECONDS: int = max(
+        2, int(os.environ.get("CONTRIBUTION_POLL_SECONDS", "15"))
+    )
+    # How often the processor also lists the R2 inboxes directly, as a safety net
+    # for work whose queue row was lost (e.g. the database was down at upload).
+    CONTRIBUTION_INBOX_SWEEP_SECONDS: int = max(
+        30, int(os.environ.get("CONTRIBUTION_INBOX_SWEEP_SECONDS", "600"))
+    )
+    # Largest map-features DELTA a non-processing instance parses itself. A bigger
+    # one answers 409 so the client sends a full snapshot, which goes to the inbox.
+    CONTRIBUTION_LIGHT_MAX_BODY_BYTES: int = int(
+        os.environ.get("CONTRIBUTION_LIGHT_MAX_BODY_BYTES", str(2 * 1024 * 1024))
+    )
+
     # --- Phase 4b: per-contribution revert ---
     # How long after approval a contribution can still be reverted (days).
     # Beyond this admins must restore from a Phase-4a backup.

@@ -10,7 +10,7 @@ from contextlib import contextmanager
 from datetime import datetime, timezone
 import json
 import logging
-from typing import List, Optional
+from typing import Dict, List, Optional
 
 import psycopg2
 import psycopg2.extras
@@ -2147,26 +2147,29 @@ def set_state(key: str, value: str):
 # ---------------------------------------------------------------------------
 
 def get_map_features_contrib_state(key_id: str) -> Optional[dict]:
-    """Return ``{'hash', 'receivedUtc', 'epoch', 'version'}`` for a map-features
-    contributor key id, or None. ``receivedUtc`` is an ISO-8601 string. Used to
-    304 an unchanged re-upload before it is decoded and to run the delta
-    epoch/version handshake."""
+    """Return ``{'hash', 'receivedUtc', 'epoch', 'version', 'pendingInboxKey'}``
+    for a map-features contributor key id, or None. ``receivedUtc`` is an
+    ISO-8601 string. Used to 304 an unchanged re-upload before it is decoded and
+    to run the delta epoch/version handshake. ``pendingInboxKey`` names the
+    inbox object holding the contributor's current full snapshot while it waits
+    for the processing instance (None once it is the stored base)."""
     with get_conn() as conn:
         with conn.cursor() as cur:
             cur.execute(
-                """SELECT content_hash, received_utc, epoch, version
+                """SELECT content_hash, received_utc, epoch, version, pending_inbox_key
                      FROM map_features_contrib_state WHERE key_id = %s""",
                 (str(key_id),),
             )
             row = cur.fetchone()
     if not row:
         return None
-    content_hash, received_utc, epoch, version = row
+    content_hash, received_utc, epoch, version, pending_inbox_key = row
     return {
         "hash": content_hash,
         "receivedUtc": received_utc.isoformat() if received_utc else None,
         "epoch": int(epoch or 0),
         "version": int(version or 0),
+        "pendingInboxKey": pending_inbox_key,
     }
 
 
@@ -2216,26 +2219,88 @@ def set_map_features_contrib_state(
 
 
 def replace_map_features_contrib_state(
-    key_id: str, content_hash: str, received_utc: str
+    key_id: str,
+    content_hash: str,
+    received_utc: str,
+    pending_inbox_key: Optional[str] = None,
 ) -> int:
     """Record a full-snapshot replace: bump ``epoch`` and reset ``version`` to 0.
+    ``pending_inbox_key`` is set when the snapshot still sits in the inbox and
+    cleared (None) when it was stored as the base directly.
     Returns the new epoch (1 for a brand-new contributor)."""
     with get_conn() as conn:
         with conn.cursor() as cur:
             cur.execute(
                 """INSERT INTO map_features_contrib_state
-                       (key_id, content_hash, received_utc, epoch, version, updated_at)
-                   VALUES (%s, %s, %s, 1, 0, now())
+                       (key_id, content_hash, received_utc, epoch, version,
+                        pending_inbox_key, updated_at)
+                   VALUES (%s, %s, %s, 1, 0, %s, now())
                    ON CONFLICT (key_id) DO UPDATE
                        SET content_hash = EXCLUDED.content_hash,
                            received_utc = EXCLUDED.received_utc,
                            epoch = map_features_contrib_state.epoch + 1,
                            version = 0,
+                           pending_inbox_key = EXCLUDED.pending_inbox_key,
                            updated_at = now()
                    RETURNING epoch""",
-                (str(key_id), content_hash, received_utc),
+                (str(key_id), content_hash, received_utc, pending_inbox_key),
             )
             return int(cur.fetchone()[0])
+
+
+@contextmanager
+def map_features_contrib_lock(key_id: str):
+    """Serialise writes of one contributor's stored base + state across every
+    instance (transaction-scoped advisory lock, released when the block ends)."""
+    with get_conn() as conn:
+        with conn.cursor() as cur:
+            cur.execute(
+                "SELECT pg_advisory_xact_lock(hashtext(%s))",
+                (f"map-features-contrib:{key_id}",),
+            )
+        yield
+
+
+def list_map_features_pending_inbox() -> Dict[str, str]:
+    """``{key_id: pending_inbox_key}`` for contributors whose full snapshot is
+    still waiting in the inbox."""
+    with get_conn() as conn:
+        with conn.cursor() as cur:
+            cur.execute(
+                """SELECT key_id, pending_inbox_key FROM map_features_contrib_state
+                    WHERE pending_inbox_key IS NOT NULL"""
+            )
+            return {str(k): v for k, v in cur.fetchall()}
+
+
+def clear_map_features_pending_inbox(key_id: str, inbox_key: str) -> bool:
+    """Mark ``inbox_key`` as promoted to the stored base. No-op (False) when a
+    newer full snapshot replaced it in the meantime."""
+    with get_conn() as conn:
+        with conn.cursor() as cur:
+            cur.execute(
+                """UPDATE map_features_contrib_state
+                      SET pending_inbox_key = NULL, updated_at = now()
+                    WHERE key_id = %s AND pending_inbox_key = %s""",
+                (str(key_id), inbox_key),
+            )
+            return cur.rowcount == 1
+
+
+def reject_map_features_pending_inbox(key_id: str, inbox_key: str) -> bool:
+    """The pending inbox snapshot held nothing usable: keep the previous base,
+    and bump ``epoch`` + clear the hash so the client's next delta gets a 409
+    and its next full snapshot is not answered 304. No-op when superseded."""
+    with get_conn() as conn:
+        with conn.cursor() as cur:
+            cur.execute(
+                """UPDATE map_features_contrib_state
+                      SET pending_inbox_key = NULL, content_hash = NULL,
+                          epoch = epoch + 1, version = 0, updated_at = now()
+                    WHERE key_id = %s AND pending_inbox_key = %s""",
+                (str(key_id), inbox_key),
+            )
+            return cur.rowcount == 1
 
 
 def bump_map_features_contrib_version(
@@ -3922,12 +3987,15 @@ def get_geojson_lock_info(resource: str) -> Optional[dict]:
 
 INSTANCE_LEADER_ID = "singleton"
 INSTANCE_LEADER_TTL_SECONDS = 60
+# Second lease row in the same table: which instance processes contributions.
+CONTRIBUTION_PROCESSOR_LEASE_ID = "contribution-processor"
 
 
 def acquire_or_refresh_instance_leader(
     token: str,
     instance_label: str,
     ttl_seconds: int = INSTANCE_LEADER_TTL_SECONDS,
+    lease_id: str = INSTANCE_LEADER_ID,
 ) -> bool:
     """Try to extend our existing lease, or claim it if no holder / expired.
 
@@ -3957,13 +4025,13 @@ def acquire_or_refresh_instance_leader(
                        WHERE instance_leader.holder_token = EXCLUDED.holder_token
                           OR instance_leader.expires_at  < now()
                    RETURNING holder_token""",
-                (INSTANCE_LEADER_ID, token, instance_label, now, expires),
+                (lease_id, token, instance_label, now, expires),
             )
             row = cur.fetchone()
             return bool(row) and row[0] == token
 
 
-def release_instance_leader(token: str) -> bool:
+def release_instance_leader(token: str, lease_id: str = INSTANCE_LEADER_ID) -> bool:
     """Voluntarily relinquish the lease (called on graceful shutdown)."""
     if not token:
         return False
@@ -3971,22 +4039,93 @@ def release_instance_leader(token: str) -> bool:
         with conn.cursor() as cur:
             cur.execute(
                 "DELETE FROM instance_leader WHERE id = %s AND holder_token = %s",
-                (INSTANCE_LEADER_ID, token),
+                (lease_id, token),
             )
             return (cur.rowcount or 0) > 0
 
 
-def get_instance_leader_info() -> Optional[dict]:
+def get_instance_leader_info(lease_id: str = INSTANCE_LEADER_ID) -> Optional[dict]:
     with get_conn() as conn:
         with conn.cursor(cursor_factory=psycopg2.extras.RealDictCursor) as cur:
             cur.execute(
                 """SELECT holder_token, instance_label, acquired_at, expires_at
                        FROM instance_leader
                        WHERE id = %s""",
-                (INSTANCE_LEADER_ID,),
+                (lease_id,),
             )
             row = cur.fetchone()
             return dict(row) if row else None
+
+
+# ---------------------------------------------------------------------------
+# Contribution work queue (``contribution_work``). Any instance records that a
+# job (a rebuild or an inbox drain) is due by bumping ``requested_seq``; the
+# processing instance runs it and then advances ``handled_seq`` to the seq it
+# saw before starting, so a request that arrives mid-run stays pending.
+# ---------------------------------------------------------------------------
+
+def request_contribution_work(job: str, requested_by: str = "") -> int:
+    """Mark ``job`` as due. Returns the new ``requested_seq``."""
+    with get_conn() as conn:
+        with conn.cursor() as cur:
+            cur.execute(
+                """INSERT INTO contribution_work
+                       (job, requested_seq, handled_seq, requested_at, requested_by)
+                   VALUES (%s, 1, 0, now(), %s)
+                   ON CONFLICT (job) DO UPDATE
+                       SET requested_seq = contribution_work.requested_seq + 1,
+                           requested_at = now(),
+                           requested_by = EXCLUDED.requested_by
+                   RETURNING requested_seq""",
+                (job, (requested_by or "")[:120]),
+            )
+            return int(cur.fetchone()[0])
+
+
+def list_pending_contribution_work() -> List[dict]:
+    """Jobs whose latest request has not been handled yet."""
+    with get_conn() as conn:
+        with conn.cursor(cursor_factory=psycopg2.extras.RealDictCursor) as cur:
+            cur.execute(
+                """SELECT job, requested_seq, handled_seq, requested_at,
+                          requested_by, handled_at, last_error
+                     FROM contribution_work
+                    WHERE requested_seq > handled_seq
+                    ORDER BY requested_at"""
+            )
+            return [dict(r) for r in cur.fetchall()]
+
+
+def get_contribution_work_seq(job: str) -> int:
+    """Current ``requested_seq`` of ``job`` (0 when it was never requested)."""
+    with get_conn() as conn:
+        with conn.cursor() as cur:
+            cur.execute(
+                "SELECT requested_seq FROM contribution_work WHERE job = %s", (job,)
+            )
+            row = cur.fetchone()
+            return int(row[0]) if row else 0
+
+
+def mark_contribution_work_handled(job: str, seq: int, error: Optional[str] = None) -> None:
+    """Record that ``job`` ran for every request up to ``seq``. With ``error``
+    the seq is left alone (the job stays pending) and only the error is stored."""
+    with get_conn() as conn:
+        with conn.cursor() as cur:
+            if error is not None:
+                cur.execute(
+                    "UPDATE contribution_work SET last_error = %s WHERE job = %s",
+                    (error[:2000], job),
+                )
+                return
+            cur.execute(
+                """UPDATE contribution_work
+                      SET handled_seq = GREATEST(handled_seq, %s),
+                          handled_at = now(),
+                          last_error = NULL
+                    WHERE job = %s""",
+                (int(seq), job),
+            )
 
 
 # ---------------------------------------------------------------------------

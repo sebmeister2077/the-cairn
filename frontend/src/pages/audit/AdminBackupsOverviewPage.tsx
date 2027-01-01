@@ -8,6 +8,9 @@
  *   - Map-features rapids (`map-features.rapids.json`)
  *   - Elk-walkable (`elk_walkable.json`)
  *   - Upstream translocators (TOPS `translocators.json`, snapshot-only)
+ *   - Broken translocators (`map-features.translocators.json`, snapshot-only)
+ *   - Player claims (`map-features.playerclaims.json`, snapshot-only)
+ *   - Auction raw data (private bucket folder, snapshot-only)
  *
  * For each category an admin can: view existing snapshots, take a snapshot
  * now, revert to a snapshot (where supported), and tune the automatic
@@ -17,14 +20,20 @@
 
 import { AdminBackupCategorySection } from "@/components/admin/backup/AdminBackupCategorySection";
 import {
+  adminCreateAuctionRawBackup,
   adminCreateElkWalkableSnapshot,
   adminCreateGeojsonBackup,
+  adminCreateMapFeaturesBrokenTranslocatorsBackup,
+  adminCreateMapFeaturesPlayerClaimsBackup,
   adminCreateMapFeaturesRapidsBackup,
   adminCreateMapFeaturesTradersBackup,
   adminCreateTopsTranslocatorsBackup,
   adminGetBackupSchedule,
+  adminListAuctionRawBackups,
   adminListElkWalkableSnapshots,
   adminListGeojsonBackups,
+  adminListMapFeaturesBrokenTranslocatorsBackups,
+  adminListMapFeaturesPlayerClaimsBackups,
   adminListMapFeaturesRapidsBackups,
   adminListMapFeaturesTradersBackups,
   adminListTopsTranslocatorsBackups,
@@ -193,6 +202,71 @@ export function AdminBackupsOverviewPage() {
           }));
         }}
         create={() => adminCreateTopsTranslocatorsBackup()}
+      />
+
+      <AdminBackupCategorySection
+        title="Broken translocators"
+        description="The recorded broken translocators published from map-features uploads (map-features.translocators.json). Snapshot-only — no restore."
+        scheduleCategory="map_features_broken_tls"
+        schedule={schedule.data}
+        scheduleLoading={schedule.isLoading}
+        schedulePending={patchSchedule.isPending}
+        onIntervalChange={(v) => setInterval("map_features_broken_tls", v)}
+        queryKey="admin-backups-map-features-broken-translocators"
+        load={async () => {
+          const { backups } = await adminListMapFeaturesBrokenTranslocatorsBackups();
+          return backups.map<NormalizedBackup>((b) => ({
+            key: b.key,
+            timestampLabel: formatTimestamp(b.last_modified),
+            size: b.size,
+            kind: b.kind,
+          }));
+        }}
+        create={() => adminCreateMapFeaturesBrokenTranslocatorsBackup()}
+      />
+
+      <AdminBackupCategorySection
+        title="Player claims"
+        description="The published player claims (map-features.playerclaims.json). Snapshot-only — no restore."
+        scheduleCategory="map_features_player_claims"
+        schedule={schedule.data}
+        scheduleLoading={schedule.isLoading}
+        schedulePending={patchSchedule.isPending}
+        onIntervalChange={(v) => setInterval("map_features_player_claims", v)}
+        queryKey="admin-backups-map-features-player-claims"
+        load={async () => {
+          const { backups } = await adminListMapFeaturesPlayerClaimsBackups();
+          return backups.map<NormalizedBackup>((b) => ({
+            key: b.key,
+            timestampLabel: formatTimestamp(b.last_modified),
+            size: b.size,
+            kind: b.kind,
+          }));
+        }}
+        create={() => adminCreateMapFeaturesPlayerClaimsBackup()}
+      />
+
+      <AdminBackupCategorySection
+        title="Auction raw data"
+        description="The raw auction files (contributor uploads, seed, mod servers) and server info. Each backup is a folder kept in the private bucket. Snapshot-only — no restore."
+        scheduleCategory="auction_raw"
+        schedule={schedule.data}
+        scheduleLoading={schedule.isLoading}
+        schedulePending={patchSchedule.isPending}
+        onIntervalChange={(v) => setInterval("auction_raw", v)}
+        queryKey="admin-backups-auction-raw"
+        load={async () => {
+          const { backups } = await adminListAuctionRawBackups();
+          return backups.map<NormalizedBackup>((b) => ({
+            key: b.key,
+            timestampLabel: `${formatTimestamp(b.last_modified)} · ${b.file_count} file${
+              b.file_count === 1 ? "" : "s"
+            }`,
+            size: b.size,
+            kind: b.kind,
+          }));
+        }}
+        create={() => adminCreateAuctionRawBackup()}
       />
     </div>
   );

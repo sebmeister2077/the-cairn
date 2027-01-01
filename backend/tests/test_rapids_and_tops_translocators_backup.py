@@ -166,6 +166,12 @@ def _patch_run_now(monkeypatch, *, flag_on, map_data_disabled=False):
         "cleanup_old_map_features_rapids_backups",
         "cleanup_old_tops_translocators_backups",
         "cleanup_old_tops_landmarks_backups",
+        "create_scheduled_map_features_broken_tls_snapshot_if_due",
+        "create_scheduled_map_features_player_claims_snapshot_if_due",
+        "create_scheduled_auction_raw_snapshot_if_due",
+        "cleanup_old_map_features_broken_tls_backups",
+        "cleanup_old_map_features_player_claims_backups",
+        "cleanup_old_auction_raw_backups",
     ):
         monkeypatch.setattr(
             wb, name, lambda name=name: calls.append(name) or (
@@ -188,6 +194,10 @@ def test_run_now_category_backups_ignore_weekly_backups_flag(monkeypatch):
         "create_scheduled_tops_translocators_snapshot_if_due",
         "create_scheduled_tops_landmarks_snapshot_if_due",
         "cleanup_old_map_features_traders_backups",
+        "create_scheduled_map_features_broken_tls_snapshot_if_due",
+        "create_scheduled_map_features_player_claims_snapshot_if_due",
+        "create_scheduled_auction_raw_snapshot_if_due",
+        "cleanup_old_auction_raw_backups",
     ):
         assert name in calls
 

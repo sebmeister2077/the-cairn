@@ -14,6 +14,8 @@ Contract with the parent (all via env vars + stdout):
 * ``MAP_FEATURES_INGEST_CONTENT_ENCODING`` — the request's Content-Encoding.
 * ``MAP_FEATURES_INGEST_KEY_ID``           — the contributor's api-key id.
 * ``MAP_FEATURES_INGEST_CLIENT_HASH``      — the normalised If-None-Match hash.
+* ``MAP_FEATURES_INGEST_MODE``             — ``ingest`` (default) or ``promote``
+  (store a full snapshot queued in the inbox by a non-processing instance).
 
 On stdout it prints exactly one ``__MFINGEST__ {json}`` line:
 * ``{"ok": true, "result": {...}}``                    — success
@@ -31,11 +33,12 @@ from pathlib import Path
 
 from fastapi import HTTPException
 
-from .contribute_map_features import _INGEST_RESULT_PREFIX, _process_ingest_body
+from .contribute_map_features import _INGEST_RESULT_PREFIX, _process_ingest_body, _promote_body
 
 
 def _main_child() -> int:
     logging.basicConfig(level=logging.INFO, format="%(message)s")
+    mode = os.environ.get("MAP_FEATURES_INGEST_MODE") or "ingest"
     body_path = os.environ.get("MAP_FEATURES_INGEST_BODY_PATH") or ""
     content_encoding = os.environ.get("MAP_FEATURES_INGEST_CONTENT_ENCODING") or None
     key_id = os.environ.get("MAP_FEATURES_INGEST_KEY_ID") or ""
@@ -48,7 +51,10 @@ def _main_child() -> int:
         return 1
 
     try:
-        result = _process_ingest_body(raw, content_encoding, key_id, client_hash)
+        if mode == "promote":
+            result = _promote_body(raw, key_id)
+        else:
+            result = _process_ingest_body(raw, content_encoding, key_id, client_hash)
     except HTTPException as exc:
         # A legitimate client-facing 4xx — relay it so the parent re-raises it.
         print(

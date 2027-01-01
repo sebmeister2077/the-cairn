@@ -925,6 +925,134 @@ def map_features_rapids_backup_manual_key(
 
 
 # ---------------------------------------------------------------------------
+# Published map-features translocators ("recorded broken translocators") and
+# player claims. Same layout as rapids: live file in the PUBLIC map-features
+# bucket, backups copied cross-bucket into ``backups/``.
+# ---------------------------------------------------------------------------
+
+
+def map_features_broken_tls_live() -> tuple:
+    """Return ``(bucket, key)`` of the published map-features translocators."""
+    return (
+        settings.MAP_FEATURES_PUBLIC_BUCKET,
+        f"{settings.MAP_FEATURES_PREFIX}/map-features.translocators.json",
+    )
+
+
+def map_features_broken_tls_backup_scheduled_key(iso_year: int, iso_week: int) -> str:
+    return (
+        f"{BACKUP_KEY_PREFIX}map-features-translocators-{iso_year:04d}-W{iso_week:02d}.json"
+    )
+
+
+def map_features_broken_tls_backup_manual_key(
+    iso_year: int, iso_week: int, unix_timestamp: int
+) -> str:
+    return (
+        f"{BACKUP_KEY_PREFIX}map-features-translocators-{iso_year:04d}-W{iso_week:02d}"
+        f"-manual-{unix_timestamp}.json"
+    )
+
+
+def map_features_player_claims_live() -> tuple:
+    """Return ``(bucket, key)`` of the published map-features player claims."""
+    return (
+        settings.MAP_FEATURES_PUBLIC_BUCKET,
+        f"{settings.MAP_FEATURES_PREFIX}/map-features.playerclaims.json",
+    )
+
+
+def map_features_player_claims_backup_scheduled_key(iso_year: int, iso_week: int) -> str:
+    return (
+        f"{BACKUP_KEY_PREFIX}map-features-playerclaims-{iso_year:04d}-W{iso_week:02d}.json"
+    )
+
+
+def map_features_player_claims_backup_manual_key(
+    iso_year: int, iso_week: int, unix_timestamp: int
+) -> str:
+    return (
+        f"{BACKUP_KEY_PREFIX}map-features-playerclaims-{iso_year:04d}-W{iso_week:02d}"
+        f"-manual-{unix_timestamp}.json"
+    )
+
+
+# ---------------------------------------------------------------------------
+# Auction raw data (source of truth) — backed up INSIDE the PRIVATE bucket.
+# The raw files carry player UIDs, so these backups must never be written to
+# the default bucket (its ``backups/`` prefix is public). One backup is one
+# folder: ``backups/auction-raw-YYYY-Www[-manual-<unix>]/<key relative to the
+# auction base prefix>``.
+# ---------------------------------------------------------------------------
+
+
+def private_bucket_name() -> Optional[str]:
+    """Return the configured private bucket, or None when it is unset or would
+    collide with the public default bucket."""
+    bucket = (settings.R2_PRIVATE_BUCKET_NAME or "").strip()
+    if not bucket or bucket == (settings.R2_BUCKET_NAME or "").strip():
+        return None
+    return bucket
+
+
+def auction_raw_backup_scheduled_prefix(iso_year: int, iso_week: int) -> str:
+    return f"{BACKUP_KEY_PREFIX}auction-raw-{iso_year:04d}-W{iso_week:02d}/"
+
+
+def auction_raw_backup_manual_prefix(
+    iso_year: int, iso_week: int, unix_timestamp: int
+) -> str:
+    return (
+        f"{BACKUP_KEY_PREFIX}auction-raw-{iso_year:04d}-W{iso_week:02d}"
+        f"-manual-{unix_timestamp}/"
+    )
+
+
+def list_objects_in_bucket(bucket: str, prefix: str) -> list:
+    """Paginated listing of ``prefix`` in ``bucket`` — dicts with key/size/last_modified."""
+    out = []
+    paginator = _get_client().get_paginator("list_objects_v2")
+    for page in paginator.paginate(Bucket=bucket, Prefix=prefix):
+        for obj in page.get("Contents", []) or []:
+            out.append(
+                {
+                    "key": obj["Key"],
+                    "size": int(obj.get("Size", 0)),
+                    "last_modified": obj.get("LastModified"),
+                }
+            )
+    return out
+
+
+def copy_object_within_bucket(bucket: str, source_key: str, destination_key: str):
+    """Server-side copy of ``source_key`` to ``destination_key`` inside ``bucket``."""
+    client = _get_client()
+    try:
+        client.copy_object(
+            Bucket=bucket,
+            Key=destination_key,
+            CopySource={"Bucket": bucket, "Key": source_key},
+        )
+    except ClientError as e:
+        if e.response["Error"]["Code"] in ("NoSuchKey", "404"):
+            raise FileNotFoundError(f"R2 object not found: {bucket}/{source_key}")
+        raise
+
+
+def delete_keys_in_bucket(bucket: str, keys: list):
+    """Delete a batch of keys from ``bucket`` (best-effort, ignores missing)."""
+    if not keys:
+        return
+    client = _get_client()
+    for i in range(0, len(keys), 1000):
+        chunk = keys[i:i + 1000]
+        client.delete_objects(
+            Bucket=bucket,
+            Delete={"Objects": [{"Key": k} for k in chunk], "Quiet": True},
+        )
+
+
+# ---------------------------------------------------------------------------
 # Upstream TOPS translocators geojson backups. Unlike the assets above there
 # is no "live" copy in our buckets — the data is fetched fresh from the
 # upstream map host (``TOPS_TRANSLOCATORS_BACKUP_URL``) and stored directly

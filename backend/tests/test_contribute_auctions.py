@@ -240,3 +240,73 @@ def test_unreadable_store_is_retryable_and_not_overwritten(store, monkeypatch):
 
     assert exc.value.status_code == 503
     assert store.objects["mod-tops"] == before
+
+# --- Non-processing instances: snapshots queued in the inbox ----------------
+import hashlib as _hashlib
+import hmac as _hmac
+import time as _time
+
+
+def _signed(body: bytes, secret="s3cret"):
+    ts = str(int(_time.time()))
+    sig = _hmac.new(secret.encode(), ts.encode() + b"." + body, _hashlib.sha256).hexdigest()
+    return ts, f"sha256={sig}"
+
+
+def _snapshot_body(*auctions, server_id="tops"):
+    return json.dumps({"serverId": server_id, "auctions": list(auctions)}).encode()
+
+
+def test_queued_snapshot_checks_hmac_over_the_uncompressed_body(fake_inbox, monkeypatch):
+    monkeypatch.setattr(ca.settings, "AUCTION_WEBHOOK_HMAC_SECRET", "s3cret")
+    body = _snapshot_body(_auction(1, "Active", "t"))
+    ts, sig = _signed(body)
+
+    res = ca._queue_snapshot(gzip.compress(body), "gzip", "append", "snap-1", ts, sig, None)
+
+    assert res["queued"] is True
+    (key,) = fake_inbox.objects
+    assert key.endswith("-append.json.gz")
+    assert fake_inbox.objects[key]["metadata"]["snapshot-id"] == "snap-1"
+
+
+def test_queued_snapshot_with_bad_signature_is_refused(fake_inbox, monkeypatch):
+    monkeypatch.setattr(ca.settings, "AUCTION_WEBHOOK_HMAC_SECRET", "s3cret")
+    body = _snapshot_body(_auction(1, "Active", "t"))
+    ts, sig = _signed(body, secret="wrong")
+    with pytest.raises(HTTPException) as exc:
+        ca._queue_snapshot(gzip.compress(body), "gzip", "append", None, ts, sig, None)
+    assert exc.value.status_code == 401
+    assert not fake_inbox.objects
+
+
+def test_promote_merges_queued_snapshots_in_arrival_order(store, fake_inbox, monkeypatch):
+    monkeypatch.setattr(ca.settings, "AUCTION_WEBHOOK_HMAC_SECRET", "")
+    monkeypatch.setattr(ca.settings, "AUCTION_WEBHOOK_BEARER_TOKEN", "")
+    monkeypatch.setattr(ca.settings, "AUCTION_WEBHOOK_REQUIRE_AUTH", False)
+    t1, t2 = "2026-12-01T00:00:00.0000000Z", "2026-12-02T00:00:00.0000000Z"
+    ca._queue_snapshot(_snapshot_body(_auction(1, "Active", t1)), None, "append", None, None, None, None)
+    ca._queue_snapshot(_snapshot_body(_auction(1, "Sold", t2), _auction(2, "Active", t2)),
+                       None, "append", None, None, None, None)
+    fake_inbox.put(f"{ca._inbox_prefix()}/99999999999999999999-bad-append.json.gz", b"garbage")
+
+    assert ca.promote_inbox() == ["primary"]
+
+    recs = store.records("mod-tops")
+    assert recs[1]["State"] == "Sold" and set(recs) == {1, 2}
+    assert not fake_inbox.objects  # merged ones + the unusable one are gone
+
+
+def test_promote_stops_at_a_retryable_failure(store, fake_inbox, monkeypatch):
+    monkeypatch.setattr(ca.settings, "AUCTION_WEBHOOK_HMAC_SECRET", "")
+    monkeypatch.setattr(ca.settings, "AUCTION_WEBHOOK_BEARER_TOKEN", "")
+    monkeypatch.setattr(ca.settings, "AUCTION_WEBHOOK_REQUIRE_AUTH", False)
+    ca._queue_snapshot(_snapshot_body(_auction(1, "Active", "t")), None, "append", None, None, None, None)
+
+    def busy(*_a, **_k):
+        raise HTTPException(status_code=503, detail="busy")
+
+    monkeypatch.setattr(ca, "_persist_snapshot", busy)
+    with pytest.raises(RuntimeError):
+        ca.promote_inbox()
+    assert len(fake_inbox.objects) == 1  # kept for the next drain

@@ -54,19 +54,35 @@ Docker and containerd use dedicated storage locations on a separate data disk.
 
 ### What runs where
 
-| Traffic | Host | `RUN_SCHEDULED_JOBS` |
-| --- | --- | --- |
-| Windows app (uploads, license checks) | Home server, `the-cairn-ingest` container | `auto` |
-| Web client | Free cloud host (512 MB) | `never` |
+| Traffic | Host | `RUN_SCHEDULED_JOBS` | `PROCESS_CONTRIBUTIONS` |
+| --- | --- | --- | --- |
+| Windows app (uploads, license checks) | Home server, `the-cairn-ingest` container | `auto` | `true` (default) |
+| Web client | Free cloud host (512 MB) | `never` | `false` |
 
 All hosts run the same backend code against the same Postgres and R2.
 
 - **Scheduled jobs** (backups, cleanup) run only on the leader, chosen through a
   lease in Postgres (`backend/app/core/leader_election.py`). `never` on the small
   host keeps backups off it; they then only run while the home server is up.
-- **Auction and map-feature rebuilds** do not use the lease. They run on the host
-  that received the upload, so upload traffic decides where the memory is needed.
-- Admin actions that rebuild auction data run on the host the admin UI calls.
+- **Auction and map-feature uploads** are accepted by every host, but only the
+  host with `PROCESS_CONTRIBUTIONS=true` parses, merges and publishes them
+  (`backend/app/core/contribution_processing.py`):
+  - A host with it `false` checks the key and the gzip stream, saves the body
+    unchanged to the private bucket under `auction/inbox/` or
+    `map-features/inbox/`, and adds a row to the `contribution_work` table. Map-feature
+    deltas up to `CONTRIBUTION_LIGHT_MAX_BODY_BYTES` (2 MB) are still handled
+    directly; bigger ones get a 409, so the Windows app sends a full snapshot.
+  - The processing host checks `contribution_work` every `CONTRIBUTION_POLL_SECONDS`
+    (15 s), stores the waiting uploads with the normal filter code, and runs the
+    rebuilds. A job is marked done only after its rebuild succeeds.
+  - If several hosts have it `true`, a lease (`contribution-processor` in
+    `instance_leader`) picks one; another takes over within a minute if it stops.
+  - While no processing host is up, uploads are still accepted and the public
+    data only goes stale.
+  - `GET /api/admin/contribution-processing` shows the active processor and the
+    pending jobs.
+- Admin auction rebuild / revoke called on a non-processing host is queued for
+  the processing host. The revoke dry-run only works on the processing host.
 
 ### Files
 
@@ -201,6 +217,9 @@ To move the ingest API:
 3. Set `RUN_SCHEDULED_JOBS=never` on the free web host.
 4. Keep the old ingest host running until its logs show no more app traffic. Older app
    versions without server discovery keep using their compiled-in URL until they update.
+   Set `PROCESS_CONTRIBUTIONS=false` on it (and on any other small host) so uploads it
+   still receives are queued for the home server instead of processed there. Deploy
+   the code that knows this variable first: older code ignores it.
 
 Both hosts may receive uploads during the overlap. Each rebuild reads all sources
 from R2, so the worst case is a briefly outdated file until the next upload.

@@ -18,7 +18,7 @@ from fastapi import APIRouter, Depends, HTTPException, Query
 from pydantic import BaseModel
 
 from ..auth import require_admin
-from ..core import auction_raw_store, auction_rebuild
+from ..core import auction_raw_store, auction_rebuild, contribution_processing
 from ..core import database as db
 
 logger = logging.getLogger("uvicorn.error")
@@ -115,6 +115,11 @@ async def revoke_source(
 
     if check:
         # Dry-run: report impact of excluding this source without mutating.
+        if not contribution_processing.is_processor():
+            raise HTTPException(
+                status_code=409,
+                detail="This server does not process contributions; run the impact check on the processing host.",
+            )
         return {"id": key_id, "dry_run": True, "impact": auction_rebuild.source_impact(key_id)}
 
     db.revoke_api_key(row["key"])
@@ -126,6 +131,21 @@ async def revoke_source(
         except Exception as exc:  # noqa: BLE001 — best-effort object delete
             logger.warning("[auction] purge of %s failed: %s", key_id, exc)
 
+    label = row.get("auction_label") or row.get("name") or key_id
+    if not contribution_processing.is_processor():
+        auction_rebuild.request_rebuild()
+        try:
+            await asyncio.to_thread(
+                db.insert_auction_audit,
+                action="admin_revoke",
+                actor_display_name="admin",
+                source_id=key_id,
+                note=f"revoked {label}{' + purged raw object' if purged else ''}; rebuild queued",
+            )
+        except Exception:  # noqa: BLE001 — audit must not fail the revoke
+            logger.warning("[auction] failed to write revoke audit row", exc_info=True)
+        return {"id": key_id, "revoked": True, "purged": purged, "queued": True}
+
     result = await auction_rebuild.rebuild_now()
     try:
         await asyncio.to_thread(
@@ -136,10 +156,7 @@ async def revoke_source(
             auctions=result.get("auctions"),
             listings=result.get("listings"),
             items=result.get("items"),
-            note=(
-                f"revoked {row.get('auction_label') or row.get('name') or key_id}"
-                f"{' + purged raw object' if purged else ''}"
-            ),
+            note=f"revoked {label}{' + purged raw object' if purged else ''}",
         )
     except Exception:  # noqa: BLE001 — audit must not fail the revoke
         logger.warning("[auction] failed to write revoke audit row", exc_info=True)
@@ -160,6 +177,10 @@ async def force_rebuild(
             dataset = auction_rebuild.dataset_for_source(auction_raw_store.mod_source_id(server_id))
         except ValueError:
             raise HTTPException(status_code=400, detail="invalid server_id")
+    if not contribution_processing.is_processor():
+        # The heavy rebuild only runs on the processing instance.
+        auction_rebuild.request_rebuild(dataset)
+        return {"status": "queued", "queued": True, "dataset": dataset}
     result = await auction_rebuild.rebuild_now(dataset)
     try:
         await asyncio.to_thread(
@@ -173,6 +194,27 @@ async def force_rebuild(
     except Exception:  # noqa: BLE001 — audit must not fail the rebuild
         logger.warning("[auction] failed to write rebuild audit row", exc_info=True)
     return {"status": "ok", "rebuild": result}
+
+
+@router.get("/admin/contribution-processing")
+async def contribution_processing_status(_: str = Depends(require_admin)) -> Dict[str, Any]:
+    """Which instance processes contributions, and the work still pending."""
+    lease = await asyncio.to_thread(
+        db.get_instance_leader_info, db.CONTRIBUTION_PROCESSOR_LEASE_ID
+    )
+    pending = await asyncio.to_thread(contribution_processing.pending_jobs)
+    return {
+        "this_instance": contribution_processing.current_info(),
+        "processor": {
+            "instance_label": (lease or {}).get("instance_label"),
+            "expires_at": (
+                lease["expires_at"].isoformat()
+                if lease and hasattr(lease.get("expires_at"), "isoformat")
+                else None
+            ),
+        },
+        "pending": pending,
+    }
 
 
 def _serialise_audit(row: Dict[str, Any]) -> Dict[str, Any]:

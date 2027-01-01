@@ -319,7 +319,16 @@ under `backups/`:
   **TOPS WebCartographer exports** (translocators + landmarks, both on the
   `tops_translocators` cadence) — per-category cadence (`weekly` / `biweekly` /
   `monthly` / `disabled`), stored under the `category_backup_schedule`
-  app-setting
+  app-setting; default weekly
+- **Broken translocators** (`map-features.translocators.json`), **player
+  claims** (`map-features.playerclaims.json`) and **auction raw data**
+  (`map_features_broken_tls` / `map_features_player_claims` / `auction_raw`)
+  — same per-category cadence, default monthly, list + manual backup only (no
+  restore). Auction raw backups copy the raw `*.jsonl.gz` files under
+  `AUCTION_RAW_PREFIX` plus `auction/servers/*.json` (not the registry,
+  gamedata or inbox) into a folder `backups/auction-raw-YYYY-Www[-manual-<unix>]/`
+  inside the **private** bucket, because they contain player UIDs. Retention
+  trims whole folders.
 
 The TOPS export snapshots double as a client-side fallback: the frontend
 remembers the newest keys from `GET /api/webcartographer/backups/latest`

@@ -6,6 +6,8 @@ R2 raw store, so the full/delta/replace/resync handshake is covered without a
 live Postgres or R2.
 """
 
+import contextlib
+
 import pytest
 from fastapi import HTTPException
 
@@ -26,7 +28,7 @@ class FakeBackend:
         s = self.state.get(key_id)
         return dict(s) if s else None
 
-    def replace_state(self, key_id, content_hash, received_utc):
+    def replace_state(self, key_id, content_hash, received_utc, pending_inbox_key=None):
         prev = self.state.get(key_id)
         epoch = (prev["epoch"] + 1) if prev else 1
         self.state[key_id] = {
@@ -34,8 +36,23 @@ class FakeBackend:
             "receivedUtc": received_utc,
             "epoch": epoch,
             "version": 0,
+            "pendingInboxKey": pending_inbox_key,
         }
         return epoch
+
+    def clear_pending(self, key_id, inbox_key):
+        s = self.state.get(key_id)
+        if not s or s.get("pendingInboxKey") != inbox_key:
+            return False
+        s["pendingInboxKey"] = None
+        return True
+
+    def reject_pending(self, key_id, inbox_key):
+        s = self.state.get(key_id)
+        if not s or s.get("pendingInboxKey") != inbox_key:
+            return False
+        s.update(pendingInboxKey=None, hash=None, epoch=s["epoch"] + 1, version=0)
+        return True
 
     def bump_version(self, key_id, base_version, new_version, content_hash, received_utc, epoch):
         s = self.state.get(key_id)
@@ -62,6 +79,15 @@ def backend(monkeypatch):
     monkeypatch.setattr(cmf.database, "get_map_features_contrib_state", fb.get_state)
     monkeypatch.setattr(cmf.database, "replace_map_features_contrib_state", fb.replace_state)
     monkeypatch.setattr(cmf.database, "bump_map_features_contrib_version", fb.bump_version)
+    monkeypatch.setattr(cmf.database, "clear_map_features_pending_inbox", fb.clear_pending)
+    monkeypatch.setattr(cmf.database, "reject_map_features_pending_inbox", fb.reject_pending)
+    monkeypatch.setattr(cmf.database, "map_features_contrib_lock", lambda key_id: contextlib.nullcontext())
+    monkeypatch.setattr(
+        cmf.database,
+        "list_map_features_pending_inbox",
+        lambda: {k: s["pendingInboxKey"] for k, s in fb.state.items() if s.get("pendingInboxKey")},
+    )
+    monkeypatch.setattr(cmf.map_features_rebuild, "note_contributor", lambda *a: None)
     monkeypatch.setattr(cmf.map_features_raw_store, "put_raw", fb.put_raw)
     monkeypatch.setattr(cmf.map_features_raw_store, "delete_deltas", fb.delete_deltas)
     monkeypatch.setattr(cmf.map_features_raw_store, "put_delta", fb.put_delta)
@@ -281,3 +307,132 @@ def test_run_ingest_child_infra_failure_raises_subprocess_error(monkeypatch):
     )
     with pytest.raises(cmf._IngestSubprocessError):
         cmf._run_ingest_child(b"body", None, KEY, "h")
+
+# --- Non-processing instances: big full snapshots go to the inbox -----------
+import gzip as _gzip
+import json as _json
+
+
+@pytest.fixture
+def light(backend, fake_inbox, monkeypatch):
+    """A non-processing instance with a tiny "light" limit so test docs count as big."""
+    monkeypatch.setattr(cmf.settings, "CONTRIBUTION_LIGHT_MAX_BODY_BYTES", 50)
+    monkeypatch.setattr(cmf.settings, "MAP_FEATURES_INGEST_SUBPROCESS", False)
+    return backend, fake_inbox
+
+
+def _gzjson(obj):
+    return _gzip.compress(_json.dumps(obj).encode("utf-8"), mtime=0)
+
+
+def test_small_body_is_ingested_normally_on_non_processor(backend, fake_inbox, monkeypatch):
+    monkeypatch.setattr(cmf.settings, "CONTRIBUTION_LIGHT_MAX_BODY_BYTES", 1 << 20)
+    res = cmf._ingest_light(_gzjson(_full_doc([_tl(1, 2)])), "gzip", KEY, "hashA")
+    assert res["status"] == "ok" and KEY in backend.bases
+    assert not fake_inbox.objects
+
+
+def test_big_full_snapshot_goes_to_inbox_and_starts_new_epoch(light):
+    backend, inbox = light
+    cmf._ingest_full(KEY, _full_doc([_tl(1, 2)]), "h0", "t0")
+    backend.deltas[KEY] = {1: {"old": True}}
+
+    res = cmf._ingest_light(_gzjson(_full_doc([_tl(3, 4)])), "gzip", KEY, "h1")
+
+    assert res["status"] == "queued" and res["type"] == "full"
+    assert res["epoch"] == 2 and res["version"] == 0
+    (key,) = inbox.objects
+    assert backend.state[KEY]["pendingInboxKey"] == key
+    assert backend.state[KEY]["hash"] == "h1"
+    assert KEY not in backend.deltas  # old epoch's deltas dropped
+    # The stored base is untouched until the processor promotes the snapshot.
+    assert _json.loads(_gzip.decompress(backend.bases[KEY]))["translocators"][0]["abs"]["x"] == 1
+
+
+def test_big_delta_is_refused_so_client_sends_full(light):
+    backend, inbox = light
+    delta = {"type": "delta", "baseEpoch": 1, "baseVersion": 0,
+             "upserts": {"translocators": [_tl(i, i) for i in range(20)]}, "removals": {}}
+    with pytest.raises(HTTPException) as exc:
+        cmf._ingest_light(_gzjson(delta), "gzip", KEY, "h")
+    assert exc.value.status_code == 409
+    assert not inbox.objects
+
+
+def test_invalid_gzip_rejected_without_storing(light):
+    _backend, inbox = light
+    with pytest.raises(HTTPException) as exc:
+        cmf._ingest_light(b"not gzip at all", "gzip", KEY, "h")
+    assert exc.value.status_code == 400
+    assert not inbox.objects
+
+
+def test_promote_stores_filtered_base_and_keeps_new_epoch_deltas(light):
+    backend, inbox = light
+    doc = _full_doc([_tl(3, 4), {"abs": _vec(10**12, 0, 0), "state": "broken"}])
+    cmf._ingest_light(_gzjson(doc), "gzip", KEY, "h1")
+    d = {"type": "delta", "baseEpoch": 1, "baseVersion": 0,
+         "upserts": {"translocators": [_tl(5, 6)]}, "removals": {}}
+    cmf._ingest_delta(KEY, d, "h2", "t1")
+
+    assert cmf.promote_inbox() == 1
+
+    base = _json.loads(_gzip.decompress(backend.bases[KEY]))
+    assert [f["abs"]["x"] for f in base["translocators"]] == [3]  # implausible one dropped
+    assert backend.state[KEY]["pendingInboxKey"] is None
+    assert backend.state[KEY]["version"] == 1 and 1 in backend.deltas[KEY]
+    assert not inbox.objects
+
+
+def test_promote_rejects_snapshot_without_plausible_features(light):
+    backend, inbox = light
+    cmf._ingest_full(KEY, _full_doc([_tl(1, 2)]), "h0", "t0")
+    bad = _full_doc([{"abs": _vec(10**12, 0, 0), "state": "broken"}] * 5)
+    cmf._ingest_light(_gzjson(bad), "gzip", KEY, "h1")
+
+    assert cmf.promote_inbox() == 0
+
+    # Old base kept; epoch bumped + hash cleared so the client resyncs.
+    assert _json.loads(_gzip.decompress(backend.bases[KEY]))["translocators"][0]["abs"]["x"] == 1
+    assert backend.state[KEY]["epoch"] == 3 and backend.state[KEY]["hash"] is None
+    assert backend.state[KEY]["pendingInboxKey"] is None
+    assert not inbox.objects
+
+
+def test_promote_only_uses_current_snapshot_and_ages_out_stale_ones(light):
+    backend, inbox = light
+    cmf._ingest_light(_gzjson(_full_doc([_tl(1, 1)])), "gzip", KEY, "h1")
+    (stale,) = inbox.objects
+    cmf._ingest_light(_gzjson(_full_doc([_tl(2, 2)])), "gzip", KEY, "h2")
+
+    cmf.promote_inbox()
+
+    assert _json.loads(_gzip.decompress(backend.bases[KEY]))["translocators"][0]["abs"]["x"] == 2
+    assert list(inbox.objects) == [stale]  # could still be in flight; kept for now
+    inbox.age(stale, 3600)
+    cmf.promote_inbox()
+    assert not inbox.objects
+
+
+def test_missing_pending_snapshot_forces_resync(light):
+    backend, inbox = light
+    cmf._ingest_light(_gzjson(_full_doc([_tl(1, 1)])), "gzip", KEY, "h1")
+    inbox.objects.clear()
+
+    cmf.promote_inbox()
+
+    assert backend.state[KEY]["pendingInboxKey"] is None
+    assert backend.state[KEY]["hash"] is None and backend.state[KEY]["epoch"] == 2
+
+
+def test_processor_full_upload_supersedes_queued_snapshot(light):
+    backend, inbox = light
+    cmf._ingest_light(_gzjson(_full_doc([_tl(1, 1)])), "gzip", KEY, "h1")
+    cmf._ingest_full(KEY, _full_doc([_tl(9, 9)]), "h2", "t2")  # direct, on the processor
+    (key,) = inbox.objects
+    inbox.age(key, 3600)
+
+    assert cmf.promote_inbox() == 0
+
+    assert _json.loads(_gzip.decompress(backend.bases[KEY]))["translocators"][0]["abs"]["x"] == 9
+    assert not inbox.objects

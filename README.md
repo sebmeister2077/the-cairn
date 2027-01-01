@@ -158,7 +158,14 @@ each category into R2 under `backups/`:
 - **Landmarks** and **translocators** (GeoJSON, fixed weekly cadence)
 - **Traders**, **map-feature traders**, **elk-walkable roads**, **rapids**, and
   **TOPS translocators** (per-category cadence: weekly / biweekly / monthly /
-  disabled, configurable per category by admins)
+  disabled, configurable per category by admins; default weekly)
+- **Broken translocators** (`map-features.translocators.json`), **player
+  claims** (`map-features.playerclaims.json`) and **auction raw data**
+  (same configurable cadence; default monthly; list + manual backup only, no
+  restore). Auction raw backups hold player UIDs, so they stay in the private
+  bucket as one folder per backup: `backups/auction-raw-YYYY-Www[-manual-<unix>]/`
+  (raw `*.jsonl.gz` files + `servers/*.json`; registry, gamedata and inbox are
+  skipped)
 
 Capabilities:
 - **Scheduled** (ISO-week) and **manual** snapshots, created via R2 server-side

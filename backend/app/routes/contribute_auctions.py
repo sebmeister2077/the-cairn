@@ -56,6 +56,7 @@ from starlette.concurrency import run_in_threadpool
 
 from ..config import settings
 from ..core import auction_merge, auction_raw_store, auction_rebuild
+from ..core import contribution_inbox, contribution_processing
 from ..core import database as db
 from ..core.rebuild_memory import REBUILD_MEMORY_LOCK
 
@@ -152,7 +153,8 @@ def _verify_auth(
     )
 
 
-def _verify_hmac(raw_json: bytes, x_timestamp: Optional[str], x_signature: Optional[str], secret: str) -> None:
+def _check_hmac_headers(x_timestamp: Optional[str], x_signature: Optional[str]) -> str:
+    """Validate the HMAC headers + timestamp skew; return the provided hex digest."""
     if not x_timestamp or not x_signature:
         raise HTTPException(status_code=401, detail="missing X-Timestamp / X-Signature")
 
@@ -167,9 +169,14 @@ def _verify_hmac(raw_json: bytes, x_timestamp: Optional[str], x_signature: Optio
 
     # Signature format: "sha256=<hex>". The mod signs "<ts>." + rawJson.
     provided = x_signature.split("=", 1)[1] if "=" in x_signature else x_signature
+    return provided.lower()
+
+
+def _verify_hmac(raw_json: bytes, x_timestamp: Optional[str], x_signature: Optional[str], secret: str) -> None:
+    provided = _check_hmac_headers(x_timestamp, x_signature)
     signed = x_timestamp.encode("utf-8") + b"." + raw_json
     expected = hmac.new(secret.encode("utf-8"), signed, hashlib.sha256).hexdigest()
-    if not hmac.compare_digest(provided.lower(), expected):
+    if not hmac.compare_digest(provided, expected):
         raise HTTPException(status_code=401, detail="bad signature")
 
 
@@ -400,6 +407,26 @@ async def receive_auction_snapshot(
     if mode not in _MODES:
         raise HTTPException(status_code=400, detail=f"invalid mode {mode!r}; expected 'append' or 'full'")
 
+    if not contribution_processing.is_processor():
+        try:
+            raw = await contribution_inbox.read_body(request, settings.AUCTION_WEBHOOK_MAX_BODY_BYTES)
+        except contribution_inbox.InboxBodyError as exc:
+            raise HTTPException(status_code=exc.status, detail=exc.detail)
+        result = await run_in_threadpool(
+            _queue_snapshot,
+            raw,
+            content_encoding,
+            mode,
+            x_snapshot_id,
+            x_timestamp,
+            x_signature,
+            authorization,
+        )
+        await run_in_threadpool(
+            contribution_processing.enqueue, contribution_processing.JOB_AUCTION_INBOX
+        )
+        return result
+
     raw_json = await _read_json_body(request, content_encoding)
 
     # Auth is verified against the uncompressed JSON bytes (matches the mod).
@@ -421,3 +448,101 @@ async def receive_auction_snapshot(
         auction_rebuild.request_rebuild(result["dataset"])
 
     return {"status": "ok", **result}
+
+
+# --------------------------------------------------------------------------- #
+# Inbox (instances that don't process contributions)
+# --------------------------------------------------------------------------- #
+def _inbox_prefix() -> str:
+    return f"{contribution_inbox.auction_prefix()}/mod"
+
+
+def _queue_snapshot(
+    raw: bytes,
+    content_encoding: Optional[str],
+    mode: str,
+    x_snapshot_id: Optional[str],
+    x_timestamp: Optional[str],
+    x_signature: Optional[str],
+    authorization: Optional[str],
+) -> dict[str, Any]:
+    """Authenticate the snapshot while streaming through the gzip body (the
+    HMAC covers the uncompressed JSON, which is never held in memory) and store
+    it unchanged in the inbox for the processing instance."""
+    secret = settings.AUCTION_WEBHOOK_HMAC_SECRET
+    mac = None
+    provided = ""
+    if secret:
+        provided = _check_hmac_headers(x_timestamp, x_signature)
+        mac = hmac.new(secret.encode("utf-8"), x_timestamp.encode("utf-8") + b".", hashlib.sha256)
+    else:
+        # Bearer / open modes don't depend on the body.
+        _verify_auth(b"", x_timestamp, x_signature, authorization)
+    try:
+        gz = contribution_inbox.prepare_body(
+            raw,
+            content_encoding,
+            settings.AUCTION_WEBHOOK_MAX_BODY_BYTES,
+            mac.update if mac is not None else None,
+        )
+    except contribution_inbox.InboxBodyError as exc:
+        raise HTTPException(status_code=exc.status, detail=exc.detail)
+    if mac is not None and not hmac.compare_digest(provided, mac.hexdigest()):
+        raise HTTPException(status_code=401, detail="bad signature")
+
+    key = f"{_inbox_prefix()}/{contribution_inbox.new_object_name(f'-{mode}.json.gz')}"
+    contribution_inbox.put(key, gz, {"snapshot-id": (x_snapshot_id or "")[:200]})
+    logger.info("[auctions] snapshot queued (%d bytes, mode=%s) for the processing instance", len(gz), mode)
+    return {"status": "queued", "queued": True, "mode": mode}
+
+
+def _mode_from_key(key: str) -> str:
+    for m in _MODES:
+        if key.endswith(f"-{m}.json.gz"):
+            return m
+    return MODE_APPEND
+
+
+def promote_inbox() -> List[str]:
+    """Processor side: merge queued snapshots in arrival order. Returns the
+    datasets that changed. Stops (and raises) at the first snapshot that could
+    not be stored for a retryable reason, so later ones never overtake it."""
+    datasets: List[str] = []
+    objects = sorted(contribution_inbox.list_objects(_inbox_prefix()), key=contribution_inbox.arrival_order)
+    for obj in objects:
+        key = obj["key"]
+        if not key.endswith(".json.gz"):
+            continue
+        try:
+            stored = contribution_inbox.get(key)
+        except Exception as exc:  # noqa: BLE001 — retried on the next drain
+            raise contribution_processing.PartialDrainError(f"{key}: {exc}", datasets)
+        if stored is None:
+            continue
+        try:
+            envelope = SnapshotEnvelope.model_validate(
+                json.loads(
+                    contribution_inbox.inflate(
+                        stored["body"], settings.AUCTION_WEBHOOK_MAX_BODY_BYTES
+                    ).decode("utf-8")
+                )
+            )
+        except Exception as exc:  # noqa: BLE001 — unusable body: drop it
+            logger.warning("[auctions] dropping queued snapshot %s: %s", key, exc)
+            contribution_inbox.delete([key])
+            continue
+        snapshot_id = (stored.get("metadata") or {}).get("snapshot-id") or None
+        try:
+            result = _persist_snapshot(envelope, snapshot_id, _mode_from_key(key))
+        except HTTPException as exc:
+            if exc.status_code == 503:
+                raise contribution_processing.PartialDrainError(f"{key}: {exc.detail}", datasets)
+            logger.warning("[auctions] dropping queued snapshot %s: %s", key, exc.detail)
+            contribution_inbox.delete([key])
+            continue
+        except Exception as exc:  # noqa: BLE001 — retried on the next drain
+            raise contribution_processing.PartialDrainError(f"{key}: {exc}", datasets)
+        contribution_inbox.delete([key])
+        if "stored" in result and result["dataset"] not in datasets:
+            datasets.append(result["dataset"])
+    return datasets

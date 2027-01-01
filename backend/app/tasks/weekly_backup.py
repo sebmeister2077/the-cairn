@@ -16,7 +16,7 @@ Naming convention:
 Only the combined-.db snapshots (creation + retention) are gated by the
 ``weekly_backups`` feature flag and the ``MAP_DATA_DISABLED`` kill-switch.
 All other categories (geojson, map-features, elk-walkable, upstream
-translocators) always run on their admin-configured cadence.
+translocators, auction raw data) always run on their admin-configured cadence.
 """
 
 from __future__ import annotations
@@ -59,14 +59,15 @@ def _now_iso_week() -> tuple:
 
 
 # ---------------------------------------------------------------------------
-# Per-category backup schedule (traders / map-features-traders / elk-walkable)
+# Per-category backup schedule (see BACKUP_SCHEDULE_CATEGORIES)
 # ---------------------------------------------------------------------------
 #
-# Admins tune how often each of these three categories gets a scheduled
+# Admins tune how often each of these categories gets a scheduled
 # snapshot — or disable it entirely — from the Audit → Backups page. The
 # config lives under the ``category_backup_schedule`` app_settings key, e.g.
 # ``{"traders": "weekly", "map_features_traders": "biweekly",
-#    "elk_walkable": "disabled"}``.
+#    "elk_walkable": "disabled"}``. Unset categories use
+# ``BACKUP_SCHEDULE_DEFAULTS``.
 #
 # landmarks + translocators are intentionally NOT configurable here — they
 # keep their original always-weekly cadence.
@@ -78,10 +79,27 @@ BACKUP_SCHEDULE_CATEGORIES = (
     "elk_walkable",
     "map_features_rapids",
     "tops_translocators",
+    "map_features_broken_tls",
+    "map_features_player_claims",
+    "auction_raw",
 )
 BACKUP_SCHEDULE_INTERVALS = ("weekly", "biweekly", "monthly", "disabled")
-_BACKUP_SCHEDULE_DEFAULT = "weekly"
+# Per-category default cadence used when the admin hasn't picked one yet.
+BACKUP_SCHEDULE_DEFAULTS = {
+    "traders": "weekly",
+    "map_features_traders": "weekly",
+    "elk_walkable": "weekly",
+    "map_features_rapids": "weekly",
+    "tops_translocators": "weekly",
+    "map_features_broken_tls": "monthly",
+    "map_features_player_claims": "monthly",
+    "auction_raw": "monthly",
+}
 _INTERVAL_DAYS = {"weekly": 7, "biweekly": 14, "monthly": 30}
+
+
+def _default_schedule(category: str) -> str:
+    return BACKUP_SCHEDULE_DEFAULTS.get(category, "weekly")
 
 
 def _normalise_backup_schedule(raw) -> dict:
@@ -89,7 +107,7 @@ def _normalise_backup_schedule(raw) -> dict:
     out = {}
     for cat in BACKUP_SCHEDULE_CATEGORIES:
         val = raw.get(cat)
-        out[cat] = val if val in BACKUP_SCHEDULE_INTERVALS else _BACKUP_SCHEDULE_DEFAULT
+        out[cat] = val if val in BACKUP_SCHEDULE_INTERVALS else _default_schedule(cat)
     return out
 
 
@@ -129,7 +147,7 @@ def _parse_iso(dt_str: Optional[str]) -> Optional[datetime]:
 def _interval_due(category: str, last_modified: Optional[datetime]) -> bool:
     """True if ``category`` is due for a scheduled snapshot given the timestamp
     of its newest existing backup (or None when it has none)."""
-    schedule = get_backup_schedule().get(category, _BACKUP_SCHEDULE_DEFAULT)
+    schedule = get_backup_schedule().get(category, _default_schedule(category))
     if schedule == "disabled":
         return False
     days = _INTERVAL_DAYS.get(schedule, 7)
@@ -339,12 +357,18 @@ def run_now() -> dict:
     mf_rapids_created: Optional[str] = None
     tops_tl_created: Optional[str] = None
     tops_lm_created: Optional[str] = None
+    mf_broken_tls_created: Optional[str] = None
+    mf_player_claims_created: Optional[str] = None
+    auction_raw_created: Optional[str] = None
     cleanup = {"deleted": 0}
     geojson_cleanup = {"deleted": 0}
     mf_traders_cleanup = {"deleted": 0}
     mf_rapids_cleanup = {"deleted": 0}
     tops_tl_cleanup = {"deleted": 0}
     tops_lm_cleanup = {"deleted": 0}
+    mf_broken_tls_cleanup = {"deleted": 0}
+    mf_player_claims_cleanup = {"deleted": 0}
+    auction_raw_cleanup = {"deleted": 0}
 
     # Only the combined map .db is gated by ``weekly_backups`` (and the
     # MAP_DATA_DISABLED kill-switch). Every other category runs on its own
@@ -383,6 +407,20 @@ def run_now() -> dict:
         tops_lm_created = create_scheduled_tops_landmarks_snapshot_if_due()
     except Exception:
         logger.exception("weekly_backup: upstream landmarks snapshot failed")
+    try:
+        mf_broken_tls_created = create_scheduled_map_features_broken_tls_snapshot_if_due()
+    except Exception:
+        logger.exception("weekly_backup: map-features broken translocators snapshot failed")
+    try:
+        mf_player_claims_created = (
+            create_scheduled_map_features_player_claims_snapshot_if_due()
+        )
+    except Exception:
+        logger.exception("weekly_backup: map-features player claims snapshot failed")
+    try:
+        auction_raw_created = create_scheduled_auction_raw_snapshot_if_due()
+    except Exception:
+        logger.exception("weekly_backup: auction raw snapshot failed")
 
     try:
         geojson_cleanup = cleanup_old_geojson_backups()
@@ -404,6 +442,18 @@ def run_now() -> dict:
         tops_lm_cleanup = cleanup_old_tops_landmarks_backups()
     except Exception:
         logger.exception("weekly_backup: upstream landmarks cleanup failed")
+    try:
+        mf_broken_tls_cleanup = cleanup_old_map_features_broken_tls_backups()
+    except Exception:
+        logger.exception("weekly_backup: map-features broken translocators cleanup failed")
+    try:
+        mf_player_claims_cleanup = cleanup_old_map_features_player_claims_backups()
+    except Exception:
+        logger.exception("weekly_backup: map-features player claims cleanup failed")
+    try:
+        auction_raw_cleanup = cleanup_old_auction_raw_backups()
+    except Exception:
+        logger.exception("weekly_backup: auction raw cleanup failed")
     return {
         "created": created,
         "cleanup": cleanup,
@@ -418,6 +468,12 @@ def run_now() -> dict:
         "tops_translocators_cleanup": tops_tl_cleanup,
         "tops_landmarks_created": tops_lm_created,
         "tops_landmarks_cleanup": tops_lm_cleanup,
+        "map_features_broken_tls_created": mf_broken_tls_created,
+        "map_features_broken_tls_cleanup": mf_broken_tls_cleanup,
+        "map_features_player_claims_created": mf_player_claims_created,
+        "map_features_player_claims_cleanup": mf_player_claims_cleanup,
+        "auction_raw_created": auction_raw_created,
+        "auction_raw_cleanup": auction_raw_cleanup,
     }
 
 
@@ -441,6 +497,9 @@ def _scheduled_run() -> None:
                 or result.get("map_features_rapids_created")
                 or result.get("tops_translocators_created")
                 or result.get("tops_landmarks_created")
+                or result.get("map_features_broken_tls_created")
+                or result.get("map_features_player_claims_created")
+                or result.get("auction_raw_created")
             ):
                 logger.info("weekly_backup: tick %s", result)
     except Exception:
@@ -1218,3 +1277,368 @@ def cleanup_old_tops_translocators_backups() -> dict:
 def cleanup_old_tops_landmarks_backups() -> dict:
     """Trim scheduled + manual upstream-landmarks backups to retention."""
     return _cleanup_old_tops_backups("landmarks", list_tops_landmarks_backups())
+
+
+# ---------------------------------------------------------------------------
+# Published map-features translocators ("recorded broken translocators") and
+# player claims — scheduled snapshots (list + manual only, no restore)
+# ---------------------------------------------------------------------------
+#
+# Same flow as rapids: server-side copy of the published JSON from the PUBLIC
+# map-features bucket into ``backups/``. Both default to a monthly cadence.
+#
+# Storage layout (under ``backups/``):
+#   map-features-translocators-YYYY-Www.json
+#   map-features-translocators-YYYY-Www-manual-<unix>.json
+#   map-features-playerclaims-YYYY-Www.json
+#   map-features-playerclaims-YYYY-Www-manual-<unix>.json
+
+_RE_MF_BROKEN_TLS_SCHEDULED = re.compile(
+    r"^backups/map-features-translocators-(\d{4})-W(\d{2})\.json$"
+)
+_RE_MF_BROKEN_TLS_MANUAL = re.compile(
+    r"^backups/map-features-translocators-(\d{4})-W(\d{2})-manual-(\d+)\.json$"
+)
+_RE_MF_PLAYER_CLAIMS_SCHEDULED = re.compile(
+    r"^backups/map-features-playerclaims-(\d{4})-W(\d{2})\.json$"
+)
+_RE_MF_PLAYER_CLAIMS_MANUAL = re.compile(
+    r"^backups/map-features-playerclaims-(\d{4})-W(\d{2})-manual-(\d+)\.json$"
+)
+
+
+def _classify_mf_broken_tls(key: str) -> Optional[str]:
+    if _RE_MF_BROKEN_TLS_SCHEDULED.match(key):
+        return "scheduled"
+    if _RE_MF_BROKEN_TLS_MANUAL.match(key):
+        return "manual"
+    return None
+
+
+def _classify_mf_player_claims(key: str) -> Optional[str]:
+    if _RE_MF_PLAYER_CLAIMS_SCHEDULED.match(key):
+        return "scheduled"
+    if _RE_MF_PLAYER_CLAIMS_MANUAL.match(key):
+        return "manual"
+    return None
+
+
+def _list_backups_matching(classify) -> List[dict]:
+    out = []
+    for obj in r2_storage.list_backup_objects():
+        kind = classify(obj["key"])
+        if kind is None:
+            continue
+        lm = obj.get("last_modified")
+        out.append(
+            {
+                "key": obj["key"],
+                "kind": kind,
+                "size": obj["size"],
+                "last_modified": lm.isoformat() if lm else None,
+            }
+        )
+    out.sort(key=lambda r: r["last_modified"] or "", reverse=True)
+    return out
+
+
+def _create_scheduled_public_json_snapshot_if_due(
+    category: str, label: str, existing: List[dict], live, scheduled_key
+) -> Optional[str]:
+    """Shared body of the scheduled map-features JSON snapshots."""
+    iso_year, iso_week = _now_iso_week()
+    scheduled = [b for b in existing if b["kind"] == "scheduled"]
+    newest = _parse_iso(scheduled[0]["last_modified"]) if scheduled else None
+    if not _interval_due(category, newest):
+        return None
+    target = scheduled_key(iso_year, iso_week)
+    if r2_storage.object_exists(target):
+        return None
+    src_bucket, src_key = live()
+    if not r2_storage.object_exists_in_bucket(src_bucket, src_key):
+        logger.info("weekly_backup: %s live file missing — skipping snapshot", label)
+        return None
+    try:
+        r2_storage.copy_object_from_bucket(src_bucket, src_key, target)
+    except Exception:
+        logger.exception("weekly_backup: failed to snapshot %s", label)
+        return None
+    logger.info("weekly_backup: created scheduled %s snapshot %s", label, target)
+    return target
+
+
+def _create_manual_public_json_snapshot(label: str, live, manual_key) -> str:
+    src_bucket, src_key = live()
+    if not r2_storage.object_exists_in_bucket(src_bucket, src_key):
+        raise FileNotFoundError(f"{label} live file is not present in R2")
+    iso_year, iso_week = _now_iso_week()
+    ts = int(datetime.now(timezone.utc).timestamp())
+    target = manual_key(iso_year, iso_week, ts)
+    r2_storage.copy_object_from_bucket(src_bucket, src_key, target)
+    logger.info("weekly_backup: created manual %s snapshot %s", label, target)
+    return target
+
+
+def _retention_trim(backups: List[dict]) -> List[dict]:
+    """Return the entries (newest-first input) that fall outside retention."""
+    scheduled = [b for b in backups if b["kind"] == "scheduled"]
+    manual = [b for b in backups if b["kind"] == "manual"]
+    out: List[dict] = []
+    if settings.BACKUP_KEEP_SCHEDULED >= 0:
+        out.extend(scheduled[settings.BACKUP_KEEP_SCHEDULED:])
+    if settings.BACKUP_KEEP_MANUAL >= 0:
+        out.extend(manual[settings.BACKUP_KEEP_MANUAL:])
+    return out
+
+
+def _cleanup_public_json_backups(label: str, backups: List[dict]) -> dict:
+    to_delete = [b["key"] for b in _retention_trim(backups)]
+    if to_delete:
+        r2_storage.delete_keys(to_delete)
+        logger.info("weekly_backup: deleted %d old %s snapshots", len(to_delete), label)
+    return {"deleted": len(to_delete)}
+
+
+def list_map_features_broken_tls_backups() -> List[dict]:
+    """Return all map-features translocators backups, newest first."""
+    return _list_backups_matching(_classify_mf_broken_tls)
+
+
+def create_scheduled_map_features_broken_tls_snapshot_if_due() -> Optional[str]:
+    """Snapshot ``map-features.translocators.json`` if the cadence says so."""
+    return _create_scheduled_public_json_snapshot_if_due(
+        "map_features_broken_tls",
+        "map-features broken translocators",
+        list_map_features_broken_tls_backups(),
+        r2_storage.map_features_broken_tls_live,
+        r2_storage.map_features_broken_tls_backup_scheduled_key,
+    )
+
+
+def create_manual_map_features_broken_tls_snapshot() -> str:
+    """Force-create a manual snapshot of ``map-features.translocators.json``."""
+    return _create_manual_public_json_snapshot(
+        "map-features broken translocators",
+        r2_storage.map_features_broken_tls_live,
+        r2_storage.map_features_broken_tls_backup_manual_key,
+    )
+
+
+def cleanup_old_map_features_broken_tls_backups() -> dict:
+    return _cleanup_public_json_backups(
+        "map-features broken translocators", list_map_features_broken_tls_backups()
+    )
+
+
+def list_map_features_player_claims_backups() -> List[dict]:
+    """Return all map-features player claims backups, newest first."""
+    return _list_backups_matching(_classify_mf_player_claims)
+
+
+def create_scheduled_map_features_player_claims_snapshot_if_due() -> Optional[str]:
+    """Snapshot ``map-features.playerclaims.json`` if the cadence says so."""
+    return _create_scheduled_public_json_snapshot_if_due(
+        "map_features_player_claims",
+        "map-features player claims",
+        list_map_features_player_claims_backups(),
+        r2_storage.map_features_player_claims_live,
+        r2_storage.map_features_player_claims_backup_scheduled_key,
+    )
+
+
+def create_manual_map_features_player_claims_snapshot() -> str:
+    """Force-create a manual snapshot of ``map-features.playerclaims.json``."""
+    return _create_manual_public_json_snapshot(
+        "map-features player claims",
+        r2_storage.map_features_player_claims_live,
+        r2_storage.map_features_player_claims_backup_manual_key,
+    )
+
+
+def cleanup_old_map_features_player_claims_backups() -> dict:
+    return _cleanup_public_json_backups(
+        "map-features player claims", list_map_features_player_claims_backups()
+    )
+
+
+# ---------------------------------------------------------------------------
+# Auction raw data (source of truth) — folder snapshots in the PRIVATE bucket
+# ---------------------------------------------------------------------------
+#
+# Copies every raw contributor file under ``AUCTION_RAW_PREFIX`` plus the
+# server metadata files ``<base>/servers/*.json`` (base = the raw prefix's
+# parent, e.g. ``auction``). Derived / shared files (``registry.json.gz``,
+# ``gamedata/``) and the upload ``inbox/`` are skipped. The raw files carry
+# player UIDs, so the copies stay INSIDE the private bucket — never in the
+# public default bucket. One folder = one backup:
+#   backups/auction-raw-YYYY-Www/<key relative to base>
+#   backups/auction-raw-YYYY-Www-manual-<unix>/<key relative to base>
+# Retention trims whole folders.
+
+_RE_AUCTION_RAW_FOLDER = re.compile(
+    r"^backups/auction-raw-(\d{4})-W(\d{2})(-manual-(\d+))?/"
+)
+_AUCTION_RAW_EXCLUDED_DIRS = ("gamedata", "inbox")
+
+
+def _auction_raw_paths() -> tuple:
+    """Return ``(base, raw_prefix)`` without trailing slashes."""
+    prefix = (settings.AUCTION_RAW_PREFIX or "auction/raw").strip("/")
+    base = prefix.rsplit("/", 1)[0] if "/" in prefix else prefix
+    return base, prefix
+
+
+def _auction_raw_included(rel: str, raw_rel: str) -> bool:
+    """Whether a key (relative to the auction base) belongs in the backup."""
+    if not rel or rel.endswith("/"):
+        return False
+    parts = rel.split("/")
+    if rel == "registry.json.gz" or any(p in _AUCTION_RAW_EXCLUDED_DIRS for p in parts[:-1]):
+        return False
+    if parts[0] == "servers":
+        return len(parts) == 2 and rel.endswith(".json")
+    return not raw_rel or rel.startswith(raw_rel + "/")
+
+
+def _auction_raw_source_keys(bucket: str) -> List[tuple]:
+    """Return sorted ``(source_key, key_relative_to_base)`` pairs to back up."""
+    base, prefix = _auction_raw_paths()
+    raw_rel = prefix[len(base) + 1:] if prefix != base else ""
+    found: dict = {}
+    for listing_prefix in (prefix + "/", base + "/servers/"):
+        for obj in r2_storage.list_objects_in_bucket(bucket, listing_prefix):
+            rel = obj["key"][len(base) + 1:]
+            if _auction_raw_included(rel, raw_rel):
+                found[obj["key"]] = rel
+    return sorted(found.items())
+
+
+def _list_auction_raw_folders(bucket: str) -> List[dict]:
+    """Group the private bucket's auction-raw backup objects into folders."""
+    folders: dict = {}
+    listing = r2_storage.list_objects_in_bucket(
+        bucket, f"{r2_storage.BACKUP_KEY_PREFIX}auction-raw-"
+    )
+    for obj in listing:
+        m = _RE_AUCTION_RAW_FOLDER.match(obj["key"])
+        if not m:
+            continue
+        folder = folders.setdefault(
+            m.group(0),
+            {
+                "key": m.group(0),
+                "kind": "manual" if m.group(3) else "scheduled",
+                "size": 0,
+                "file_count": 0,
+                "last_modified": None,
+                "keys": [],
+            },
+        )
+        folder["size"] += obj["size"]
+        folder["file_count"] += 1
+        folder["keys"].append(obj["key"])
+        lm = obj.get("last_modified")
+        if lm is not None and (folder["last_modified"] is None or lm > folder["last_modified"]):
+            folder["last_modified"] = lm
+    out = list(folders.values())
+    for f in out:
+        f["last_modified"] = f["last_modified"].isoformat() if f["last_modified"] else None
+    out.sort(key=lambda r: r["last_modified"] or "", reverse=True)
+    return out
+
+
+def list_auction_raw_backups() -> List[dict]:
+    """Return auction raw backup folders (newest first). Empty when the private
+    bucket isn't configured."""
+    bucket = r2_storage.private_bucket_name()
+    if not bucket:
+        return []
+    return [
+        {k: v for k, v in f.items() if k != "keys"} for f in _list_auction_raw_folders(bucket)
+    ]
+
+
+def _snapshot_auction_raw_to(bucket: str, folder: str, sources: List[tuple]) -> None:
+    """Copy every source into ``folder``; removes the partial folder on failure."""
+    copied: List[str] = []
+    try:
+        for src_key, rel in sources:
+            dest = folder + rel
+            r2_storage.copy_object_within_bucket(bucket, src_key, dest)
+            copied.append(dest)
+    except Exception:
+        try:
+            r2_storage.delete_keys_in_bucket(bucket, copied)
+        except Exception:
+            logger.exception("weekly_backup: failed to remove partial %s", folder)
+        raise
+
+
+def create_scheduled_auction_raw_snapshot_if_due() -> Optional[str]:
+    """Create this period's auction raw folder snapshot if the cadence says so.
+
+    Skips silently when the private bucket isn't configured or holds no raw
+    files. Returns the new folder prefix or None.
+    """
+    bucket = r2_storage.private_bucket_name()
+    if not bucket:
+        logger.info("weekly_backup: private bucket not configured — skipping auction raw")
+        return None
+    iso_year, iso_week = _now_iso_week()
+    folders = _list_auction_raw_folders(bucket)
+    scheduled = [f for f in folders if f["kind"] == "scheduled"]
+    newest = _parse_iso(scheduled[0]["last_modified"]) if scheduled else None
+    if not _interval_due("auction_raw", newest):
+        return None
+    target = r2_storage.auction_raw_backup_scheduled_prefix(iso_year, iso_week)
+    if any(f["key"] == target for f in folders):
+        return None
+    sources = _auction_raw_source_keys(bucket)
+    if not sources:
+        logger.info("weekly_backup: no auction raw files — skipping snapshot")
+        return None
+    try:
+        _snapshot_auction_raw_to(bucket, target, sources)
+    except Exception:
+        logger.exception("weekly_backup: failed to snapshot auction raw data")
+        return None
+    logger.info(
+        "weekly_backup: created scheduled auction raw snapshot %s (%d files)",
+        target, len(sources),
+    )
+    return target
+
+
+def create_manual_auction_raw_snapshot() -> str:
+    """Force-create a manual auction raw folder snapshot now."""
+    bucket = r2_storage.private_bucket_name()
+    if not bucket:
+        raise RuntimeError("R2_PRIVATE_BUCKET_NAME is not configured")
+    sources = _auction_raw_source_keys(bucket)
+    if not sources:
+        raise FileNotFoundError("no auction raw files are present in the private bucket")
+    iso_year, iso_week = _now_iso_week()
+    ts = int(datetime.now(timezone.utc).timestamp())
+    target = r2_storage.auction_raw_backup_manual_prefix(iso_year, iso_week, ts)
+    _snapshot_auction_raw_to(bucket, target, sources)
+    logger.info(
+        "weekly_backup: created manual auction raw snapshot %s (%d files)",
+        target, len(sources),
+    )
+    return target
+
+
+def cleanup_old_auction_raw_backups() -> dict:
+    """Trim auction raw backup folders to retention (whole folders)."""
+    bucket = r2_storage.private_bucket_name()
+    if not bucket:
+        return {"deleted": 0}
+    trimmed = _retention_trim(_list_auction_raw_folders(bucket))
+    keys = [k for f in trimmed for k in f["keys"]]
+    if keys:
+        r2_storage.delete_keys_in_bucket(bucket, keys)
+        logger.info(
+            "weekly_backup: deleted %d old auction raw snapshots (%d files)",
+            len(trimmed), len(keys),
+        )
+    return {"deleted": len(trimmed)}

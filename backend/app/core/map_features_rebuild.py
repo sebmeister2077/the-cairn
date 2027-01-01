@@ -44,7 +44,7 @@ from pathlib import Path
 from typing import Any, Dict, List, Optional, Set, Tuple
 
 from ..config import settings
-from . import map_features_merge, map_features_raw_store, database
+from . import contribution_processing, map_features_merge, map_features_raw_store, database
 from .rebuild_memory import REBUILD_MEMORY_LOCK
 
 logger = logging.getLogger("uvicorn.error")
@@ -231,7 +231,14 @@ def _active_sources(exclude_ids: Set[str] | None = None) -> List[Dict[str, Any]]
             if deltas:
                 state = database.get_map_features_contrib_state(sid) or {}
                 version = int(state.get("version") or 0)
-                deltas = [d for d in deltas if d["seq"] <= version]
+                if state.get("pendingInboxKey"):
+                    # The full snapshot these deltas build on is still in the
+                    # inbox (it could not be stored yet): keep the old base alone.
+                    deltas = []
+                else:
+                    deltas = [d for d in deltas if d["seq"] <= version]
+            if base is None and not deltas:
+                continue
         out.append(
             {
                 "id": sid,
@@ -528,6 +535,14 @@ def _build_and_publish(force: bool = False) -> Dict[str, int]:
     global _last_published_hash, _baseline_seeded, _last_source_fingerprint
     global _last_category_hashes
 
+    # Store full snapshots that non-processing instances left in the inbox first,
+    # so new-epoch deltas are never merged onto a contributor's old base.
+    try:
+        from ..routes import contribute_map_features
+        contribute_map_features.promote_inbox()
+    except Exception:
+        logger.exception("[map-features-rebuild] inbox promotion failed; continuing")
+
     active = _active_sources()
     fingerprint = _fingerprint(active)
 
@@ -680,7 +695,13 @@ async def _worker() -> None:
                 break
         try:
             rss_before = _rss_mb()
+            seq = await asyncio.to_thread(
+                contribution_processing.snapshot_seq, contribution_processing.JOB_MAP_FEATURES
+            )
             result = await rebuild_now()
+            await asyncio.to_thread(
+                contribution_processing.mark_handled, contribution_processing.JOB_MAP_FEATURES, seq
+            )
             # Release the merge/encode graph AND hand the freed heap back to the
             # OS — glibc otherwise keeps it in-arena and RSS only grows. (When the
             # rebuild ran in a subprocess the heavy allocations never touched this
@@ -701,10 +722,22 @@ async def _worker() -> None:
             logger.warning(
                 "[map-features-rebuild] failed (will retry on next request): %s", exc
             )
+            await asyncio.to_thread(
+                contribution_processing.mark_failed,
+                contribution_processing.JOB_MAP_FEATURES,
+                str(exc),
+            )
 
 
 def request_rebuild() -> None:
-    """Signal the coalescer that a rebuild is due (non-blocking, best-effort)."""
+    """Request a rebuild (non-blocking, best-effort). Queued in Postgres so the
+    processing instance picks it up; on the processor itself the local coalescer
+    is signalled directly. Must be called on the event loop."""
+    contribution_processing.request(contribution_processing.JOB_MAP_FEATURES, signal_local)
+
+
+def signal_local() -> None:
+    """Signal this process's coalescer that a rebuild is due."""
     if _request_event is not None:
         _request_event.set()
 

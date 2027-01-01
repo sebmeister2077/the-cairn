@@ -561,6 +561,18 @@ async def lifespan(app: FastAPI):
     # artifacts after auction contributions are ingested.
     step_started = perf_counter()
     try:
+        from .core import contribution_processing
+        contribution_processing.start()
+        logger.info(
+            "Startup step contribution_processing started in %.3fs (info=%s)",
+            perf_counter() - step_started,
+            contribution_processing.current_info(),
+        )
+    except Exception as exc:  # pragma: no cover
+        logger.warning("contribution_processing failed to start (non-fatal): %s", exc)
+
+    step_started = perf_counter()
+    try:
         from .core import auction_rebuild
         auction_rebuild.start()
         logger.info(
@@ -615,6 +627,11 @@ async def lifespan(app: FastAPI):
         try:
             from .core import map_features_rebuild
             await map_features_rebuild.stop()
+        except Exception:
+            pass
+        try:
+            from .core import contribution_processing
+            await contribution_processing.stop()
         except Exception:
             pass
         try:

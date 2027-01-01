@@ -15,6 +15,7 @@ export function AuctionRebuildRunner() {
   });
 
   const result = rebuild.data?.rebuild;
+  const queued = rebuild.data?.queued === true;
 
   return (
     <div className="rounded border p-2 space-y-2 bg-muted/40">
@@ -36,6 +37,13 @@ export function AuctionRebuildRunner() {
 
       {rebuild.error && (
         <p className="text-xs text-destructive">{(rebuild.error as Error).message}</p>
+      )}
+
+      {queued && (
+        <p className="text-xs text-muted-foreground">
+          This server doesn&rsquo;t process contributions, so the rebuild was queued for the
+          processing server. It runs within about a minute.
+        </p>
       )}
 
       {result && (

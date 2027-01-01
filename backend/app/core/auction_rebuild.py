@@ -32,7 +32,7 @@ from pathlib import Path
 from typing import Any, Dict, Iterable, List, Optional, Set, Tuple
 
 from ..config import settings
-from . import auction_merge, auction_raw_store, database
+from . import auction_merge, auction_raw_store, contribution_processing, database
 from .rebuild_memory import REBUILD_MEMORY_LOCK, reclaim
 
 logger = logging.getLogger("uvicorn.error")
@@ -334,6 +334,8 @@ async def _worker() -> None:
         datasets = sorted(_pending) or [PRIMARY_DATASET]
         _pending.clear()
         for dataset in datasets:
+            job = contribution_processing.auction_job(dataset)
+            seq = await asyncio.to_thread(contribution_processing.snapshot_seq, job)
             try:
                 result = await rebuild_now(dataset)
                 # Release any residual encode/merge graph and hand the freed heap
@@ -341,15 +343,25 @@ async def _worker() -> None:
                 # up across rebuilds.
                 reclaim()
                 logger.info("[auction-rebuild] published %s", result)
+                await asyncio.to_thread(contribution_processing.mark_handled, job, seq)
             except Exception as exc:  # noqa: BLE001 — never crash the worker loop
                 logger.warning(
                     "[auction-rebuild] %s failed (will retry on next request): %s", dataset, exc
                 )
+                await asyncio.to_thread(contribution_processing.mark_failed, job, str(exc))
 
 
 def request_rebuild(dataset: str = PRIMARY_DATASET) -> None:
-    """Signal the coalescer that ``dataset`` needs a rebuild (non-blocking,
-    best-effort). Must be called on the event loop."""
+    """Request a rebuild of ``dataset`` (non-blocking, best-effort). Queued in
+    Postgres so the processing instance picks it up; on the processor itself the
+    local coalescer is signalled directly. Must be called on the event loop."""
+    job = contribution_processing.auction_job(dataset)
+    contribution_processing.request(job, lambda: signal_local(dataset))
+
+
+def signal_local(dataset: str = PRIMARY_DATASET) -> None:
+    """Signal this process's coalescer that ``dataset`` needs a rebuild. Must be
+    called on the event loop."""
     if _request_event is not None:
         _pending.add(dataset)
         _request_event.set()

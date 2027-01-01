@@ -6,6 +6,9 @@
   translocators + landmarks geojson exports. There is intentionally no
   restore/download: the data is only ever fetched fresh from the upstream
   host and stored as a backup in case that host goes down.
+* ``/admin/map-features-broken-translocators``, ``/admin/map-features-player-claims``
+  and ``/admin/auction-raw`` — list / snapshot only (no restore). These are
+  mounted under ``/admin`` through ``admin_settings.router``.
 
 All endpoints require the admin API key.
 """
@@ -119,3 +122,62 @@ async def create_tops_translocators_backup(_: str = Depends(require_admin)) -> d
         "keys": keys,
         "failed": errors,
     }
+
+
+# ---------------------------------------------------------------------------
+# Broken translocators / player claims / auction raw data (list + manual
+# snapshot only, no restore). Mounted under ``/admin`` via admin_settings.
+# ---------------------------------------------------------------------------
+
+backup_categories_router = APIRouter(tags=["admin-backup-categories"])
+
+
+@backup_categories_router.get("/map-features-broken-translocators/backups")
+async def list_broken_tls_backups(_: str = Depends(require_admin)) -> dict:
+    backups = await asyncio.to_thread(weekly_backup.list_map_features_broken_tls_backups)
+    return {"backups": backups}
+
+
+@backup_categories_router.post("/map-features-broken-translocators/backups/create")
+async def create_broken_tls_backup(_: str = Depends(require_admin)) -> dict:
+    try:
+        key = await asyncio.to_thread(
+            weekly_backup.create_manual_map_features_broken_tls_snapshot
+        )
+    except FileNotFoundError as exc:
+        raise HTTPException(status_code=404, detail=str(exc))
+    return {"key": key}
+
+
+@backup_categories_router.get("/map-features-player-claims/backups")
+async def list_player_claims_backups(_: str = Depends(require_admin)) -> dict:
+    backups = await asyncio.to_thread(weekly_backup.list_map_features_player_claims_backups)
+    return {"backups": backups}
+
+
+@backup_categories_router.post("/map-features-player-claims/backups/create")
+async def create_player_claims_backup(_: str = Depends(require_admin)) -> dict:
+    try:
+        key = await asyncio.to_thread(
+            weekly_backup.create_manual_map_features_player_claims_snapshot
+        )
+    except FileNotFoundError as exc:
+        raise HTTPException(status_code=404, detail=str(exc))
+    return {"key": key}
+
+
+@backup_categories_router.get("/auction-raw/backups")
+async def list_auction_raw_backups(_: str = Depends(require_admin)) -> dict:
+    backups = await asyncio.to_thread(weekly_backup.list_auction_raw_backups)
+    return {"backups": backups}
+
+
+@backup_categories_router.post("/auction-raw/backups/create")
+async def create_auction_raw_backup(_: str = Depends(require_admin)) -> dict:
+    try:
+        key = await asyncio.to_thread(weekly_backup.create_manual_auction_raw_snapshot)
+    except FileNotFoundError as exc:
+        raise HTTPException(status_code=404, detail=str(exc))
+    except RuntimeError as exc:
+        raise HTTPException(status_code=503, detail=str(exc))
+    return {"key": key}

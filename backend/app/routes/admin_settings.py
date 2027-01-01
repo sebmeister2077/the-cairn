@@ -30,9 +30,14 @@ from ..core import accounts_db, database as db
 from ..core import compression as comp
 from ..core import r2_storage
 from ..tasks import weekly_backup
+from .admin_backups_extra import backup_categories_router
 
 
 router = APIRouter(prefix="/admin", tags=["admin-settings"])
+# List + manual-backup endpoints for the broken-translocators, player-claims
+# and auction-raw categories. Mounted through this router so they live next
+# to /admin/backup-schedule without touching the app's router wiring.
+router.include_router(backup_categories_router)
 
 
 # ---------------------------------------------------------------------------
@@ -338,8 +343,9 @@ async def patch_region_overwrite(
 # ---------------------------------------------------------------------------
 # Per-category backup schedule (Audit → Backups page)
 #
-# Governs how often the traders / map-features-traders / elk-walkable
-# categories get an automatic scheduled snapshot (or whether it's disabled).
+# Governs how often each backup category (see
+# ``weekly_backup.BACKUP_SCHEDULE_CATEGORIES``) gets an automatic scheduled
+# snapshot (or whether it's disabled).
 # The actual gating logic + persistence lives in the backup task module so the
 # scheduler and these endpoints share one source of truth.
 # ---------------------------------------------------------------------------
@@ -353,6 +359,11 @@ class BackupSchedulePatch(BaseModel):
     elk_walkable: Optional[str] = Field(default=None, pattern=_BACKUP_INTERVAL_PATTERN)
     map_features_rapids: Optional[str] = Field(default=None, pattern=_BACKUP_INTERVAL_PATTERN)
     tops_translocators: Optional[str] = Field(default=None, pattern=_BACKUP_INTERVAL_PATTERN)
+    map_features_broken_tls: Optional[str] = Field(default=None, pattern=_BACKUP_INTERVAL_PATTERN)
+    map_features_player_claims: Optional[str] = Field(
+        default=None, pattern=_BACKUP_INTERVAL_PATTERN
+    )
+    auction_raw: Optional[str] = Field(default=None, pattern=_BACKUP_INTERVAL_PATTERN)
 
 
 @router.get("/backup-schedule")

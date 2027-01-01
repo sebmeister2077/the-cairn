@@ -1308,6 +1308,63 @@ export async function adminCreateTopsTranslocatorsBackup(): Promise<{ key: strin
 }
 
 // ---------------------------------------------------------------------------
+// Broken translocators / player claims / auction raw data: list + snapshot
+// only (no restore).
+// ---------------------------------------------------------------------------
+
+export async function adminListMapFeaturesBrokenTranslocatorsBackups(): Promise<{
+    backups: MapFeaturesTradersBackupEntry[];
+}> {
+    const res = await apiFetch(`${API_BASE}/admin/map-features-broken-translocators/backups`);
+    return (await handleResponse(res)).json();
+}
+
+export async function adminCreateMapFeaturesBrokenTranslocatorsBackup(): Promise<{ key: string }> {
+    const res = await apiFetch(
+        `${API_BASE}/admin/map-features-broken-translocators/backups/create`,
+        { method: "POST" },
+    );
+    return (await handleResponse(res)).json();
+}
+
+export async function adminListMapFeaturesPlayerClaimsBackups(): Promise<{
+    backups: MapFeaturesTradersBackupEntry[];
+}> {
+    const res = await apiFetch(`${API_BASE}/admin/map-features-player-claims/backups`);
+    return (await handleResponse(res)).json();
+}
+
+export async function adminCreateMapFeaturesPlayerClaimsBackup(): Promise<{ key: string }> {
+    const res = await apiFetch(`${API_BASE}/admin/map-features-player-claims/backups/create`, {
+        method: "POST",
+    });
+    return (await handleResponse(res)).json();
+}
+
+/** One auction raw backup = one folder in the private bucket. */
+export interface AuctionRawBackupEntry {
+    key: string;
+    kind: "scheduled" | "manual";
+    size: number;
+    file_count: number;
+    last_modified: string | null;
+}
+
+export async function adminListAuctionRawBackups(): Promise<{
+    backups: AuctionRawBackupEntry[];
+}> {
+    const res = await apiFetch(`${API_BASE}/admin/auction-raw/backups`);
+    return (await handleResponse(res)).json();
+}
+
+export async function adminCreateAuctionRawBackup(): Promise<{ key: string }> {
+    const res = await apiFetch(`${API_BASE}/admin/auction-raw/backups/create`, {
+        method: "POST",
+    });
+    return (await handleResponse(res)).json();
+}
+
+// ---------------------------------------------------------------------------
 // Elk-walkable: manual snapshot creation (list + restore live elsewhere).
 // ---------------------------------------------------------------------------
 
@@ -1334,6 +1391,9 @@ export interface BackupSchedule {
     elk_walkable: BackupInterval;
     map_features_rapids: BackupInterval;
     tops_translocators: BackupInterval;
+    map_features_broken_tls: BackupInterval;
+    map_features_player_claims: BackupInterval;
+    auction_raw: BackupInterval;
 }
 
 export async function adminGetBackupSchedule(): Promise<BackupSchedule> {
@@ -3325,13 +3385,15 @@ export interface AuctionRebuildResult {
 }
 
 /**
- * Force the auction-house merge/publish flow to run immediately. The request
- * blocks until the single-flight rebuild finishes and returns the resulting
- * record counts. Admin only (require_admin on the backend).
+ * Force the auction-house merge/publish flow to run immediately. On the
+ * processing server the request blocks until the single-flight rebuild finishes
+ * and returns the resulting record counts; on any other server the rebuild is
+ * queued for the processing server (`queued: true`, no counts). Admin only.
  */
 export async function adminAuctionRebuild(): Promise<{
     status: string;
-    rebuild: AuctionRebuildResult;
+    queued?: boolean;
+    rebuild?: AuctionRebuildResult;
 }> {
     const res = await apiFetch(`${API_BASE}/admin/auction-rebuild`, {
         method: "POST",

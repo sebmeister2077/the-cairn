@@ -27,6 +27,15 @@ R2 holds anything large or binary:
 | `tops_map/level_<N>/metadata.json` | Geometry of one resolution level | Rewritten on level (re)generation |
 | `tops_map/level_<N>/chunk_<cx>_<cy>.png` | One stitched cell | Rewritten when its area is regenerated |
 
+The **private** bucket (`R2_PRIVATE_BUCKET_NAME`) holds contributor data that
+must never be public:
+
+| Key | What it is | Lifecycle |
+|-----|------------|-----------|
+| `auction/raw/<source>.jsonl.gz` | One object per auction contributor (VSProxy key, `mod-<serverId>`, `seed`) | Overwritten or merged on each upload |
+| `map-features/raw/<source>.json.gz` (+ `<source>/delta-<seq>.json.gz`) | One base + delta stream per map-features contributor | Base replaced on a full upload |
+| `auction/inbox/…`, `map-features/inbox/…` | Uploads accepted by a host with `PROCESS_CONTRIBUTIONS=false`, waiting for the processing host | Deleted once the processing host stored them (see [DEPLOYMENT.md](../technical/DEPLOYMENT.md#what-runs-where)) |
+
 > **Compression (`compress_artefacts` flag).** When the operational
 > kill switch `compress_artefacts` is ON, long-lived artefacts are
 > stored as `.zst` (zstd-compressed) instead of raw. The combined DB
