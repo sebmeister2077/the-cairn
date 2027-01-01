@@ -72,8 +72,8 @@ All hosts run the same backend code against the same Postgres and R2.
 
 | File | Purpose |
 | --- | --- |
-| `backend/Dockerfile` | Backend image: port 8000, non-root, one Uvicorn worker, health check on `/api/health` |
-| `backend/.dockerignore` | Allow-list. A new top-level file the app needs at runtime must be added here |
+| `backend/Dockerfile.server` | Backend image: port 8000, non-root, one Uvicorn worker, health check on `/api/health`. Must not be renamed to `Dockerfile`: Railway would build it instead of using Railpack |
+| `backend/Dockerfile.server.dockerignore` | Allow-list. A new top-level file the app needs at runtime must be added here |
 | `deploy/compose.yaml` | The ingest container: 4 GB memory limit, `127.0.0.1:8001`, log rotation |
 | `deploy/ingest.env.example` | Variables that must be set on the server |
 | `deploy/deploy-the-cairn.sh` | Builds and starts one commit, rolls back if it is not healthy |

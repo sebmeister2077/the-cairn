@@ -63,7 +63,8 @@ main() {
     fetch_source "$sha"
 
     echo "Building $IMAGE:$sha"
-    docker build --pull --tag "$IMAGE:$sha" "$SOURCE_DIR/backend"
+    docker build --pull --file "$SOURCE_DIR/backend/Dockerfile.server" \
+        --tag "$IMAGE:$sha" "$SOURCE_DIR/backend"
 
     previous=$(docker inspect --format '{{.Config.Image}}' "$CONTAINER" 2>/dev/null || true)
     previous=${previous##*:}

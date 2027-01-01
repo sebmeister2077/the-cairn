@@ -1,3 +1,6 @@
+# Image for the self-hosted server (docs/technical/DEPLOYMENT.md).
+# Deliberately not named "Dockerfile": Railway builds any file with that name
+# instead of using Railpack, and rejects instructions such as VOLUME.
 FROM python:3.12-slim-bookworm
 
 # Native libraries needed by OpenCV / RapidOCR (same list as railpack.json).
@@ -29,7 +32,6 @@ RUN python -m compileall -q . \
     && chown -R app /data
 
 USER app
-VOLUME /data
 EXPOSE 8000
 
 HEALTHCHECK --interval=30s --timeout=5s --start-period=120s --start-interval=3s --retries=3 \
