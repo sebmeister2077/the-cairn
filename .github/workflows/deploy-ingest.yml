@@ -1,0 +1,64 @@
+name: Deploy ingest API
+
+# Asks the home server to build and start this commit. All deployment logic is in
+# deploy/deploy-the-cairn.sh, which is installed on the server by hand.
+
+on:
+  push:
+    branches: [main]
+    paths:
+      - "backend/**"
+      - "!backend/tests/**"
+      - "!backend/**/*.md"
+  workflow_dispatch:
+
+permissions: {}
+
+concurrency:
+  group: deploy-ingest
+  cancel-in-progress: false
+
+jobs:
+  deploy:
+    name: Deploy to home server
+    # Skipped until the DEPLOY_SSH_KNOWN_HOSTS repository variable exists, so
+    # nothing runs before the server has been set up.
+    if: github.ref == 'refs/heads/main' && vars.DEPLOY_SSH_KNOWN_HOSTS != ''
+    runs-on: ubuntu-24.04
+    timeout-minutes: 45
+    steps:
+      - name: Install cloudflared
+        env:
+          VERSION: "2026.12.2"
+          SHA256: 758796d8fdea3c095a6899865e50a7a80b99d12d63a6e0e881ac14dcb1da51c2
+        run: |
+          curl -fsSL --retry 3 -o /tmp/cloudflared \
+            "https://github.com/cloudflare/cloudflared/releases/download/${VERSION}/cloudflared-linux-amd64"
+          echo "${SHA256}  /tmp/cloudflared" | sha256sum --check
+          sudo install -m 755 /tmp/cloudflared /usr/local/bin/cloudflared
+
+      - name: Deploy
+        env:
+          DEPLOY_HOST: ${{ secrets.DEPLOY_HOST }}
+          DEPLOY_USER: ${{ secrets.DEPLOY_USER }}
+          DEPLOY_SSH_PRIVATE_KEY: ${{ secrets.DEPLOY_SSH_PRIVATE_KEY }}
+          DEPLOY_SSH_KNOWN_HOSTS: ${{ vars.DEPLOY_SSH_KNOWN_HOSTS }}
+          # cloudflared reads the Access service token from these.
+          TUNNEL_SERVICE_TOKEN_ID: ${{ secrets.CF_ACCESS_CLIENT_ID }}
+          TUNNEL_SERVICE_TOKEN_SECRET: ${{ secrets.CF_ACCESS_CLIENT_SECRET }}
+        run: |
+          umask 077
+          keys=$(mktemp -d)
+          trap 'rm -rf "$keys"' EXIT
+          printf '%s\n' "$DEPLOY_SSH_PRIVATE_KEY" | tr -d '\r' >"$keys/id"
+          printf '%s\n' "$DEPLOY_SSH_KNOWN_HOSTS" | tr -d '\r' >"$keys/known_hosts"
+
+          ssh -i "$keys/id" \
+            -o IdentitiesOnly=yes \
+            -o BatchMode=yes \
+            -o StrictHostKeyChecking=yes \
+            -o UserKnownHostsFile="$keys/known_hosts" \
+            -o ServerAliveInterval=30 \
+            -o ProxyCommand="cloudflared access ssh --hostname %h" \
+            "$DEPLOY_USER@$DEPLOY_HOST" \
+            "sudo -n /usr/local/sbin/deploy-the-cairn $GITHUB_SHA"

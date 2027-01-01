@@ -1,0 +1,14 @@
+# Allow-list: this folder also holds .env files and a private signing key, so
+# nothing enters the build context unless it is named here.
+*
+!requirements.txt
+!alembic.ini
+!alembic/
+!app/
+!auction_r2_publish.py
+!process_auction_data.py
+
+**/__pycache__/
+**/*.pyc
+**/.env*
+**/*.pem

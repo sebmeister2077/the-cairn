@@ -1,0 +1,47 @@
+# Ingest API (Windows app traffic). Installed on the server as
+# /etc/the-cairn/compose.yaml — changes here are NOT deployed automatically.
+# See docs/technical/DEPLOYMENT.md.
+name: the-cairn
+
+services:
+  ingest:
+    image: the-cairn-api:${IMAGE_TAG:?set by deploy-the-cairn}
+    pull_policy: never
+    container_name: the-cairn-ingest
+    restart: unless-stopped
+    init: true
+    stop_grace_period: 40s
+
+    env_file: ingest.env
+    # These win over ingest.env, so values copied from another host can't
+    # break this one.
+    environment:
+      APP_ENV: prod
+      INSTANCE_LABEL: home-ingest
+      RUN_SCHEDULED_JOBS: auto
+      TMPDIR: /data/tmp
+      CONTRIBUTE_DATA_DIR: /data/contribute
+      TOPS_MAP_LOG_DIR: /data/logs
+
+    # Loopback only; cloudflared on the host is the sole way in.
+    ports:
+      - "127.0.0.1:8001:8000"
+    volumes:
+      - ingest-data:/data
+
+    # Half of the 8 GB host. Equal values mean no swap.
+    mem_limit: 4g
+    memswap_limit: 4g
+    pids_limit: 512
+    cap_drop: [ALL]
+    security_opt:
+      - no-new-privileges:true
+
+    logging:
+      driver: json-file
+      options:
+        max-size: 10m
+        max-file: "5"
+
+volumes:
+  ingest-data:
