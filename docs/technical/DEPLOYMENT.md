@@ -154,7 +154,8 @@ Run as the administrator account, after these files are on `main`.
    ```
 
 5. In the Cloudflare Tunnel, add a public hostname for the ingest API pointing to
-   `http://localhost:8001`.
+   service type `HTTP`, URL `127.0.0.1:8001`. Not `localhost`: it can resolve to
+   IPv6, where the container does not listen, and Cloudflare then returns 502.
 
    - Do not put a Cloudflare Access policy on it: the Windows app cannot log in to one.
    - Turn off bot challenges for it. The Windows app treats any 4xx as a rejected
@@ -258,10 +259,10 @@ Backups should be implemented and tested before storing important production dat
 | Dedicated deployment SSH key | Generated and installed |
 | GitHub Actions secrets | Configured |
 | Backend Dockerfile | Created, tested locally |
-| Ingest API Compose deployment | Created, not yet installed on the server |
-| Automated deployment workflow | Created, skipped until `DEPLOY_SSH_KNOWN_HOSTS` is set |
+| Ingest API Compose deployment | Running on the server |
+| Automated deployment workflow | Working |
 | Node.js application | Not created |
-| Public API hostnames | Not configured |
+| Public API hostnames | Ingest API configured; Windows app not yet switched to it |
 | Application monitoring and backups | To be implemented |
 
 ## 10. Important maintenance principle
