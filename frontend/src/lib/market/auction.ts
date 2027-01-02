@@ -229,6 +229,17 @@ export function formatGears(n: number): string {
 }
 
 /**
+ * Auction House delivery fee (rusty gears) for a trader-to-trader distance,
+ * mirroring the game's `DeliveryCostsByDistance` and the backend's
+ * `delivery_fee_for_distance` (assumes `auctionHouseDeliveryPriceMul` = 1).
+ * Short distances (≤ 200 blocks) are free.
+ */
+export function deliveryFeeForDistance(distance: number): number {
+    if (!(distance > 0)) return 0;
+    return Math.max(0, Math.ceil(3.5 * Math.log((distance - 200) / 10000 + 1)));
+}
+
+/**
  * Whether an item's price reads better per unit (or litre) than per full stack.
  * Below 2 gears per unit the per-unit figure rounds poorly, so cheap stackable
  * items are quoted per stack. Liquids have no stack and always stay per litre.

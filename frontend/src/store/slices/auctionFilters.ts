@@ -42,6 +42,8 @@ export interface AuctionFilters {
     hideCancelled: boolean;
     /** Comma-separated buyer/seller names to hide from the listings. */
     excludePlayers: string;
+    /** Listings page: only show items starred in `marketFavorites`. */
+    favoritesOnly: boolean;
     sort: AuctionSortKey;
     sortDir: "asc" | "desc";
 }
@@ -62,6 +64,7 @@ export const DEFAULT_AUCTION_FILTERS: AuctionFilters = {
     combineVariants: true,
     hideCancelled: false,
     excludePlayers: "",
+    favoritesOnly: false,
     sort: "date",
     sortDir: "desc",
 };

@@ -1,4 +1,5 @@
 import { useId } from "react";
+import { Star } from "lucide-react";
 import { Input } from "@/components/ui/input";
 import { Checkbox } from "@/components/ui/checkbox";
 import { Button } from "@/components/ui/button";
@@ -58,6 +59,7 @@ export function MarketFilterBar({
 }) {
   const dispatch = useAppDispatch();
   const f = useAppSelector((s) => s.auctionFilters);
+  const favoritesCount = useAppSelector((s) => s.marketFavorites.ids.length);
   const id = useId();
 
   return (
@@ -234,6 +236,24 @@ export function MarketFilterBar({
       </label>
 
       <ExternalTradeToggle className="h-9" />
+
+      <label
+        className="flex items-center gap-2 text-sm cursor-pointer h-9"
+        title="Only show items you starred (★) here or on Market Insights"
+      >
+        <Checkbox
+          checked={f.favoritesOnly}
+          disabled={favoritesCount === 0 && !f.favoritesOnly}
+          onCheckedChange={(v) => dispatch(patchAuctionFilters({ favoritesOnly: !!v }))}
+        />
+        <span className="inline-flex items-center gap-1">
+          <Star className="size-3.5 fill-amber-400 text-amber-400" />
+          Favorites only
+          {favoritesCount > 0 ? (
+            <span className="text-muted-foreground">({favoritesCount})</span>
+          ) : null}
+        </span>
+      </label>
 
       {isAdmin && (
         <label

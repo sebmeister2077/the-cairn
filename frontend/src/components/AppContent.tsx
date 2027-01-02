@@ -101,6 +101,7 @@ export function AppContent() {
   const isTopsPage = activeSub === NavigationRoutes.Multiplayer.TOPSMap;
   const isToolsPage = activeCategory === "/tools";
   const isUsagePage = activeCategory === "/usage";
+  const isMarketListingsPage = activeSub === NavigationRoutes.Market.Listings;
 
   useEffect(() => {
     if (!isTopsPage) return;
@@ -312,6 +313,7 @@ export function AppContent() {
           isTopsPage && "max-w-12xl",
           isToolsPage && "max-w-8xl",
           isUsagePage && "max-w-8xl",
+          isMarketListingsPage && "max-w-8xl",
         )}
       >
         {authRejected && (

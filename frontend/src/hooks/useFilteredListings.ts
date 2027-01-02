@@ -10,6 +10,7 @@ export function filterListings(
     listings: AuctionListing[],
     f: AuctionFilters,
     isAdmin = false,
+    favorites?: ReadonlySet<number>,
 ): AuctionListing[] {
     const q = f.q.trim().toLowerCase();
     const priceMin = f.priceMin === "" ? null : Number(f.priceMin);
@@ -26,6 +27,7 @@ export function filterListings(
     const sweepStartMs = getLatestSweepStartMs();
 
     const rows = listings.filter((l) => {
+        if (f.favoritesOnly && favorites && !favorites.has(l.itemId)) return false;
         if (f.excludeSpam && l.spam) return false;
         if (f.excludeExternalTrades && l.externalTrade) return false;
         if (f.category && l.category !== f.category) return false;
@@ -101,9 +103,10 @@ export function useFilteredListings(
     listings: AuctionListing[] | undefined,
     filters: AuctionFilters,
     isAdmin = false,
+    favorites?: ReadonlySet<number>,
 ): AuctionListing[] {
     return useMemo(
-        () => (listings ? filterListings(listings, filters, isAdmin) : []),
-        [listings, filters, isAdmin],
+        () => (listings ? filterListings(listings, filters, isAdmin, favorites) : []),
+        [listings, filters, isAdmin, favorites],
     );
 }
