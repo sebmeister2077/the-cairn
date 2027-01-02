@@ -664,9 +664,6 @@ export function TOPSMapViewPage() {
     undefined,
   );
   const [goToDialogOpen, setGoToDialogOpen] = useState(false);
-  const [goToXInput, setGoToXInput] = useState("");
-  const [goToZInput, setGoToZInput] = useState("");
-  const [goToError, setGoToError] = useState<string | null>(null);
 
   // The route planner publishes a "fly here" request via Redux whenever the
   // user clicks the locate icon on a leg row. We mirror it into the shared
@@ -1525,36 +1522,19 @@ export function TOPSMapViewPage() {
     }
   }
 
-  const handleOpenGoToDialog = useCallback(() => {
+  const handleOpenGoToDialog = useCallback(() => setGoToDialogOpen(true), []);
+
+  const getGoToCenter = useCallback(() => {
     const view = lastViewportRef.current;
-    if (view) {
-      setGoToXInput(String(Math.round(view.centerWorldX)));
-      setGoToZInput(String(Math.round(view.centerWorldZ)));
-    } else {
-      const fallback = favoriteStartingPosition ?? { x: 0, z: 0 };
-      setGoToXInput(String(fallback.x));
-      setGoToZInput(String(fallback.z));
-    }
-    setGoToError(null);
-    setGoToDialogOpen(true);
+    if (view) return { x: Math.round(view.centerWorldX), z: Math.round(view.centerWorldZ) };
+    return { x: favoriteStartingPosition?.x ?? 0, z: favoriteStartingPosition?.z ?? 0 };
   }, [favoriteStartingPosition]);
 
-  const handleGoToSubmit = useCallback(
-    (e?: React.FormEvent<HTMLFormElement>) => {
-      e?.preventDefault();
-      const x = Number(goToXInput.trim());
-      const z = Number(goToZInput.trim());
-      if (!Number.isFinite(x) || !Number.isFinite(z)) {
-        setGoToError(t("topsMap.enterValidNumericCoordinates"));
-        return;
-      }
-      setLandmarkFocusSpanBlocks(undefined);
-      setLandmarkFocusPoint({ x, z });
-      setGoToDialogOpen(false);
-      setGoToError(null);
-    },
-    [goToXInput, goToZInput],
-  );
+  const handleGoTo = useCallback(({ x, z }: { x: number; z: number }) => {
+    setLandmarkFocusSpanBlocks(undefined);
+    // Fresh object so jumping to the same spot twice still flies there.
+    setLandmarkFocusPoint({ x, z });
+  }, []);
 
   useEffect(() => {
     const onKeyDown = (e: KeyboardEvent) => {
@@ -2946,14 +2926,8 @@ export function TOPSMapViewPage() {
         <GoToDialog
           open={goToDialogOpen}
           onOpenChange={setGoToDialogOpen}
-          goToError={goToError}
-          goToXInput={goToXInput}
-          goToZInput={goToZInput}
-          setGoToXInput={setGoToXInput}
-          setGoToZInput={setGoToZInput}
-          handleGoToSubmit={handleGoToSubmit}
-          lastViewportRef={lastViewportRef}
-          setGoToError={setGoToError}
+          getCenter={getGoToCenter}
+          onGoTo={handleGoTo}
         />
         <WCOfficialDownDialog
           open={wcDownOpen}

@@ -145,6 +145,21 @@ export const WEBCARTOGRAPHER_PRESETS: Array<{ label: string; url: string, disabl
     { label: "Old TOPS", url: "https://map.oldtops.vintagestory.at", disabled: true },
 ];
 
+export interface GoToPoint {
+    x: number;
+    z: number;
+}
+
+export const MAX_RECENT_GO_TO = 5;
+
+function sanitizeRecentGoTo(value: unknown): GoToPoint[] {
+    if (!Array.isArray(value)) return [];
+    return value
+        .filter((p) => Number.isFinite(p?.x) && Number.isFinite(p?.z))
+        .slice(0, MAX_RECENT_GO_TO)
+        .map((p) => ({ x: p.x, z: p.z }));
+}
+
 export interface MapViewState {
     selectedLevel: number | null;
     groupingsViewMode: TLGroupingsViewMode;
@@ -392,6 +407,8 @@ export interface MapViewState {
      * envelope so it survives reloads + cross-tab.
      */
     favoriteStartingPosition: { x: number; z: number; zoom?: number } | null;
+    /** Last few "Go to coordinate" targets, newest first (max {@link MAX_RECENT_GO_TO}). */
+    recentGoTo: GoToPoint[];
     /**
      * User-picked icon styles for the three special marker kinds on the
      * map. Picked from the Account → Appearance panel. Persisted via the
@@ -515,6 +532,7 @@ export function loadInitialMapViewState(): MapViewState {
         starfieldEnabled: true,
         wcTileCacheEnabled: true,
         favoriteStartingPosition: null,
+        recentGoTo: [],
         traderStyle: DEFAULT_TRADER_STYLE,
         tlStyle: DEFAULT_TL_STYLE,
         terminusStyle: DEFAULT_TERMINUS_STYLE,
@@ -873,6 +891,14 @@ export const mapViewSlice = createSlice({
         clearFavoriteStartingPosition(state) {
             state.favoriteStartingPosition = null;
         },
+        /** Move a point to the front of the recent list, dropping the oldest. */
+        addRecentGoTo(state, action: PayloadAction<GoToPoint>) {
+            const { x, z } = action.payload;
+            state.recentGoTo = [
+                { x, z },
+                ...state.recentGoTo.filter((p) => p.x !== x || p.z !== z),
+            ].slice(0, MAX_RECENT_GO_TO);
+        },
         setTraderStyle(state, action: PayloadAction<TraderStyle>) {
             state.traderStyle = action.payload;
         },
@@ -938,6 +964,7 @@ export const mapViewSlice = createSlice({
             // Strip any malformed trader-color overrides a hand-edited or
             // older/newer envelope may carry.
             merged.traderColors = sanitizeTraderColors(merged.traderColors);
+            merged.recentGoTo = sanitizeRecentGoTo(merged.recentGoTo);
             return merged;
         });
     },
@@ -1011,6 +1038,7 @@ export const {
     setWCTileCacheEnabled,
     setFavoriteStartingPosition,
     clearFavoriteStartingPosition,
+    addRecentGoTo,
     setTraderStyle,
     setTLStyle,
     setTerminusStyle,
